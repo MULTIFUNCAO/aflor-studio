@@ -13517,28 +13517,11 @@ function lancarSinalCaixaSeNecessario(reg,valor,forma){
   // Sinal pago com forma que tem taxa configurada segue a mesma regra do
   // saldo: 1 entrada só, pelo líquido, com bruto/taxa/líquido na linha.
   var rSinal=calcularTaxaCartao(forma,valor);
-  var optsMov={tipo:'entrada',categoria:'Sinal/Reserva',descricao:descricao,valor:rSinal.taxa>0?rSinal.liquido:valor,forma:formaPagamentoParaCaixa(forma),profissional:reg.prof||'',agendamentoId:reg.id||reg.supaId||null};
+  var optsMov={tipo:'entrada',categoria:'Sinal/Reserva',descricao:descricao,valor:rSinal.taxa>0?rSinal.liquido:valor,forma:formaPagamentoParaCaixa(forma),profissional:reg.prof||''};
   if(rSinal.taxa>0){optsMov.valorBruto=valor;optsMov.taxaPercentual=rSinal.pct;optsMov.taxaValor=rSinal.taxa;optsMov.valorLiquido=rSinal.liquido;}
   var mov=inserirMovimentoCaixa(optsMov);
   if(mov){reg.sinalMovId=mov.id;reg.sinalLancadoCaixa=true;return mov.id;}
   return null;
-}
-// Checagem real no servidor por agendamento_id — nunca pela variável em
-// memória sinalMovId, que não sobrevive a reload/sessão nova. Foi essa
-// lacuna que duplicou o sinal da Dra. Viviane Viana: confirmado em 20/11
-// (lançado certo em caixa_movimentos, depois migrado pro fluxo no
-// fechamento daquele caixa), e "relançado" em 01/12 ao concluir a comanda
-// numa sessão nova, onde sinalMovId já não existia mais.
-async function sinalJaRegistrado(agendamentoId){
-  if(!agendamentoId||!supa)return false;
-  try{
-    var r=await Promise.all([
-      supa.from('caixa_movimentos').select('id').eq('agendamento_id',agendamentoId).eq('categoria','Sinal/Reserva').limit(1),
-      supa.from('fluxo_lancamentos').select('id').eq('agendamento_id',agendamentoId).eq('categoria','Sinal/Reserva').limit(1)
-    ]);
-    var rCaixa=r[0],rFluxo=r[1];
-    return !!((rCaixa.data&&rCaixa.data.length)||(rFluxo.data&&rFluxo.data.length));
-  }catch(e){console.log('err checar sinal ja registrado',e);return false;}
 }
 function sincronizarFormaSinalAgenda(key,forma){
   if(agendaDiaAtual[key])agendaDiaAtual[key].formaSinal=forma;
@@ -13686,18 +13669,15 @@ async function confirmarFechamentoPagamento(){
         });
       });
     }
-    // Sinal: NUNCA cria lançamento novo aqui. sinal_status só chega 'pago'
-    // (ctx.sinalAbate>0) se o sinal já foi confirmado antes — o lançamento
-    // real já devia existir desde aquele momento (toggleSinalPopup). Confere
-    // por agendamento_id no servidor; se não achar nada, só avisa (não cria
-    // sozinho, pra nunca duplicar — era exatamente isso que a trava antiga
-    // (sinalMovId em memória) não garantia depois de um reload/sessão nova).
-    if(ctx.sinalAbate>0){
-      sinalJaRegistrado(ctx.supaId).then(function(jaRegistrado){
-        if(!jaRegistrado){
-          showAlert('⚠️ Sinal de '+(ctx.dados.cliente||'')+' está marcado como pago, mas nenhum lançamento financeiro foi encontrado para este atendimento. Lance manualmente no Caixa/Fluxo — não lancei automático para evitar duplicar.');
-        }
-      }).catch(function(e){console.log('err checar sinal ja registrado',e);});
+    // Sinal: só lança se ainda não foi registrado ao confirmar o sinal
+    if(ctx.sinalAbate>0&&!ctx.dados.sinalMovId){
+      var formaSinalCtx=(ctx.dados&&ctx.dados.formaSinal)||popupFormaSinal||'Pix';
+      var movIdSinal=lancarSinalCaixaSeNecessario(ctx.dados,ctx.sinalAbate,formaSinalCtx);
+      if(agendamentosPorData[dataKey]&&agendamentosPorData[dataKey][key]){
+        if(movIdSinal)agendamentosPorData[dataKey][key].sinalMovId=movIdSinal;
+        agendamentosPorData[dataKey][key].sinalLancadoCaixa=!!movIdSinal;
+        agendamentosPorData[dataKey][key].formaSinal=ctx.dados.formaSinal;
+      }
     }
     // Lançar saldo restante da comanda — 1 lançamento por parte do pagamento (1 ou 2 se dividido).
     // Forma com taxa configurada: a entrada já sai pelo valor líquido, com
@@ -13753,17 +13733,14 @@ async function confirmarFechamentoPagamento(){
       var _dataFmt=_dd+'/'+_mm+'/'+_now.getFullYear();
       var _svcFluxo=nomeServicoAgendamento(ctx.dados)||ctx.dados.servico||'Serviço';
       if(pgSplitAtivo&&partesPagamento.length){
-        // Sinal: NUNCA cria lançamento novo aqui — mesma regra do bloco de
-        // caixa aberto, acima. sinal_status já é 'pago' pra sinalAbate>0
-        // existir, então o lançamento real já devia ter sido feito na
-        // confirmação do sinal. Só avisa se não achar nada pelo
-        // agendamento_id; nunca lança sozinho, pra não duplicar.
+        // Sinal (se houver) + 1 linha por parte do saldo dividido — mantém a soma igual a ctx.total.
+        // Forma com taxa: cada linha já sai pelo líquido, com bruto/taxa/líquido gravados nela.
         if(ctx.sinalAbate>0){
-          sinalJaRegistrado(ctx.supaId).then(function(jaRegistrado){
-            if(!jaRegistrado){
-              showAlert('⚠️ Sinal de '+(ctx.dados.cliente||'')+' está marcado como pago, mas nenhum lançamento financeiro foi encontrado para este atendimento. Lance manualmente no Caixa/Fluxo — não lancei automático para evitar duplicar.');
-            }
-          }).catch(function(e){console.log('err checar sinal ja registrado',e);});
+          var formaSinalFluxo=(ctx.dados&&ctx.dados.formaSinal)||'';
+          var rSinalFluxo=calcularTaxaCartao(formaSinalFluxo,ctx.sinalAbate);
+          var _lancSinal={tipo:'receita',data:_dataFmt,desc:_svcFluxo+' — '+(ctx.dados.cliente||'')+' (sinal)',cat:'Serviço',forma:formaSinalFluxo,val:rSinalFluxo.taxa>0?rSinalFluxo.liquido:ctx.sinalAbate,status:'confirmado',agendamento_id:ctx.supaId||null};
+          if(rSinalFluxo.taxa>0){_lancSinal.valor_bruto=ctx.sinalAbate;_lancSinal.taxa_percentual=rSinalFluxo.pct;_lancSinal.taxa_valor=rSinalFluxo.taxa;_lancSinal.valor_liquido=rSinalFluxo.liquido;}
+          fluxoLancamentos.push(_lancSinal);fluxoInserirSupa(_lancSinal);
         }
         partesPagamento.forEach(function(parte){
           var rParteFluxo=calcularTaxaCartao(parte.forma,parte.valor);
