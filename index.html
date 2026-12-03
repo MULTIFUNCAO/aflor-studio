@@ -1904,6 +1904,37 @@ tr.row-retorno-retornou td{background:#f0fff4}
     <!-- COMISSÕES A PAGAR -->
     <div class="page" id="page-comissoes-pagar">
       <div id="comissoes-pagar-resumo" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:16px"></div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+        <div style="display:flex;gap:6px;align-items:center">
+          <button class="cal-btn" onclick="comissoesPagarNavMes(-1)">◀</button>
+          <span style="font-size:14px;font-weight:700;color:#111;min-width:120px;text-align:center" id="comissoes-pagar-mes-label">‹ Dezembro/2026 ›</span>
+          <button class="cal-btn" onclick="comissoesPagarNavMes(1)">▶</button>
+          <button class="btn btn-outline btn-sm" onclick="comissoesPagarNavMes(0)" style="font-size:11px">Hoje</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <select id="comissoes-pagar-filtro-colab" style="font-size:11px;padding:5px 8px;border:1px solid #ddd;border-radius:7px" onchange="renderComissoesAPagar()">
+            <option value="">Todas colaboradoras</option>
+          </select>
+          <select id="comissoes-pagar-filtro-status" style="font-size:11px;padding:5px 8px;border:1px solid #ddd;border-radius:7px" onchange="renderComissoesAPagar()">
+            <option value="">Todos</option>
+            <option value="apagar">A pagar</option>
+            <option value="pagos">Pagos</option>
+          </select>
+          <button class="btn btn-outline btn-sm" id="btn-comissoes-pagar-lancar-vale" onclick="abrirModalLancarVale()" style="display:none">💳 Lançar vale</button>
+        </div>
+      </div>
+
+      <div id="comissoes-pagar-atrasados-wrap" style="margin-bottom:18px;display:none">
+        <div style="font-size:12px;font-weight:800;color:#dc2626;text-transform:uppercase;margin-bottom:8px">⚠ Atrasados</div>
+        <div class="table-card">
+          <table>
+            <thead><tr><th>Colaborador</th><th>Período</th><th>Atendimentos</th><th>Faturamento</th><th>%</th><th>Comissão</th><th>Pagamento</th><th>Status</th><th>Ações</th></tr></thead>
+            <tbody id="comissoes-pagar-atrasados-table"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="table-card">
         <table>
           <thead><tr><th>Colaborador</th><th>Período</th><th>Atendimentos</th><th>Faturamento</th><th>%</th><th>Comissão</th><th>Pagamento</th><th>Status</th><th>Ações</th></tr></thead>
@@ -5982,6 +6013,12 @@ tr.row-retorno-retornou td{background:#f0fff4}
       <button class="modal-close" onclick="closeModal('modal-lancar-vale')">✕</button>
     </div>
     <div id="modal-lancar-vale-info" style="font-size:13px;color:#555;margin-bottom:14px;background:#f8f8f8;border-radius:8px;padding:10px"></div>
+    <div class="form-group full" id="modal-lancar-vale-colab-wrap" style="display:none">
+      <label>Colaboradora</label>
+      <select id="vale-colaborador-select" onchange="onchangeValeColaboradorSelect()">
+        <option value="">Selecione...</option>
+      </select>
+    </div>
     <div class="form-group full">
       <label>Valor (R$)</label>
       <input type="number" id="vale-valor" min="0.01" step="0.01" placeholder="0,00"/>
@@ -10279,6 +10316,8 @@ var comissaoConfigSalao=null; // regra padrão do salão (Configurações > Fina
 var comissaoConfigPorColab={};
 var comissaoParcelas=[];
 var valesColaborador=[];
+// Mês navegado na tela Comissões a Pagar (filtro por data de Pagamento) — abre sempre no mês atual.
+var comissoesPagarMes=new Date(new Date().getFullYear(),new Date().getMonth(),1);
 // Cadeia de resolução: regra própria do colaborador > padrão do salão >
 // padrão do sistema. Salário fixo é sempre por colaborador (nunca entra
 // no padrão do salão).
@@ -10484,6 +10523,101 @@ function parcelasRelevantesColab(colab,refData){
 function amostraMesmaData(iso,dateObj){
   if(!iso)return false;
   return iso===dataIsoDe(dateObj);
+}
+// Mesma lógica de mapeamento de parcelasRelevantesColab, mas pra um mês
+// de PAGAMENTO arbitrário (navegação da tela Comissões a Pagar), não só
+// mês atual + anterior. Como alguns modelos pagam no mês seguinte ao do
+// período (ex: mensal_2x), gera períodos de 3 meses de calendário ao
+// redor do mês pedido e filtra pelo mês real da data de pagamento —
+// garante que a parcela apareça no mês em que ela de fato vence.
+function parcelasComPagamentoNoMes(colab,ano,mesIdx){
+  var cfg=configComissaoDoColab(colab.id);
+  var pct=parseFloat(String(colab.comissao||'0').replace('%',''))||0;
+  var hoje=new Date();
+  var comSalario=[];
+  if(cfg.modelo==='quinzenal_personalizado'){
+    var ciclos=gerarCiclosQuinzenalPersonalizado(cfg,new Date(ano,mesIdx,15));
+    var salPorCiclo=(cfg.salario_fixo&&ciclos.length)?(parseFloat(cfg.salario_fixo)/ciclos.length):0;
+    ciclos.forEach(function(p){comSalario.push({p:p,salario:salPorCiclo});});
+  }else{
+    for(var d=-1;d<=1;d++){
+      var mi=mesIdx+d,an=ano;
+      if(mi<0){mi=11;an--;}else if(mi>11){mi=0;an++;}
+      var lote=gerarParcelasDoMes(cfg,an,mi);
+      var salPorParcela=(cfg.salario_fixo&&lote.length)?(parseFloat(cfg.salario_fixo)/lote.length):0;
+      lote.forEach(function(p){comSalario.push({p:p,salario:salPorParcela});});
+    }
+  }
+  return comSalario.filter(function(x){
+    return x.p.pagamento.getFullYear()===ano&&x.p.pagamento.getMonth()===mesIdx;
+  }).map(function(x){
+    var p=x.p,salarioPorParcela=x.salario;
+    var fechada=comissaoParcelas.find(function(cp){
+      return cp.colaborador_id===colab.id&&amostraMesmaData(cp.periodo_inicio,p.inicio)&&amostraMesmaData(cp.periodo_fim,p.fim)&&cp.parcela_num===p.num;
+    });
+    var emAndamento=hoje>=p.inicio&&hoje<=p.fim;
+    if(fechada){
+      return {num:p.num,inicio:p.inicio,fim:p.fim,pct:p.pct,pagamento:p.pagamento,emAndamento:false,fechadaNoBanco:true,
+        qtd:fechada.qtd_atendimentos,totalBruto:fechada.faturamento,comissaoVal:parseFloat(fechada.valor_comissao),
+        salarioIncluso:parseFloat(fechada.salario_fixo_incluso||0),status:fechada.status,pagoEm:fechada.pago_em,formaPagamento:fechada.forma_pagamento,fechadaId:fechada.id,
+        colaboradorId:colab.id,colaboradorNome:colab.nome,comissaoPct:pct};
+    }
+    var calc=calcularComissaoPeriodo(colab.nome,pct,p.inicio,p.fim,colab.id);
+    var valorParcela=calc.comissaoVal*p.pct/100+salarioPorParcela;
+    return {num:p.num,inicio:p.inicio,fim:p.fim,pct:p.pct,pagamento:p.pagamento,emAndamento:emAndamento,fechadaNoBanco:false,
+      qtd:calc.qtd,totalBruto:calc.totalBruto,comissaoVal:valorParcela,salarioIncluso:salarioPorParcela,
+      status:(p.fim<hoje?'aguardando':'aberta'),pagoEm:null,formaPagamento:null,fechadaId:null,detalhamento:calc.detalhamento,
+      colaboradorId:colab.id,colaboradorNome:colab.nome,comissaoPct:pct};
+  }).filter(function(p){
+    if(p.emAndamento||p.fechadaNoBanco)return true;
+    return p.qtd>0||p.totalBruto>0;
+  });
+}
+function todasParcelasComPagamentoNoMes(ano,mesIdx){
+  var lista=[];
+  (typeof colaboradores!=='undefined'?colaboradores:[]).filter(function(c){return c.status!=='Inativo';}).forEach(function(c){
+    parcelasComPagamentoNoMes(c,ano,mesIdx).forEach(function(p){lista.push(p);});
+  });
+  lista.sort(function(a,b){return a.pagamento-b.pagamento;});
+  return lista;
+}
+// Chave estável pra deduplicar a mesma parcela entre o bloco "Atrasados"
+// e a tabela do mês navegado.
+function chaveParcela(p){return p.colaboradorId+'_'+dataIsoDe(p.inicio)+'_'+dataIsoDe(p.fim)+'_'+p.num;}
+// Todas as parcelas não pagas e vencidas, de QUALQUER mês — não só o
+// mês atual + anterior que parcelasRelevantesColab cobre. Pra pegar
+// parcelas fechadas há mais tempo (fora dessa janela) e ainda não
+// pagas, varre também comissao_parcelas direto (carregado por completo
+// do salão, sem recorte de data).
+function parcelasAtrasadasGlobal(){
+  var hoje=new Date();hoje.setHours(0,0,0,0);
+  var vistos={};
+  var lista=[];
+  todasParcelasAPagar().forEach(function(p){
+    if(p.status==='paga')return;
+    var pg=new Date(p.pagamento);pg.setHours(0,0,0,0);
+    if(pg>=hoje)return;
+    vistos[chaveParcela(p)]=true;
+    lista.push(p);
+  });
+  (typeof comissaoParcelas!=='undefined'?comissaoParcelas:[]).forEach(function(cp){
+    if(cp.status==='paga')return;
+    var c=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(x){return x.id===cp.colaborador_id&&x.status!=='Inativo';});
+    if(!c)return;
+    if(!cp.data_pagamento_prevista)return;
+    var dp=new Date(cp.data_pagamento_prevista+'T00:00:00');
+    if(dp>=hoje)return;
+    var chave=cp.colaborador_id+'_'+cp.periodo_inicio+'_'+cp.periodo_fim+'_'+cp.parcela_num;
+    if(vistos[chave])return;
+    vistos[chave]=true;
+    lista.push({num:cp.parcela_num,inicio:new Date(cp.periodo_inicio+'T00:00:00'),fim:new Date(cp.periodo_fim+'T00:00:00'),
+      pct:cp.parcela_pct,pagamento:dp,emAndamento:false,fechadaNoBanco:true,
+      qtd:cp.qtd_atendimentos,totalBruto:cp.faturamento,comissaoVal:parseFloat(cp.valor_comissao)||0,
+      salarioIncluso:parseFloat(cp.salario_fixo_incluso||0),status:cp.status,pagoEm:cp.pago_em,formaPagamento:cp.forma_pagamento,fechadaId:cp.id,
+      colaboradorId:cp.colaborador_id,colaboradorNome:c.nome,comissaoPct:cp.comissao_pct});
+  });
+  lista.sort(function(a,b){return a.pagamento-b.pagamento;});
+  return lista;
 }
 // Versão agrupada por PERÍODO (não por parcela) pro painel do colaborador:
 // quinzenal tem 2 períodos distintos por mês (1 parcela cada); mensal_2x/
@@ -10839,17 +10973,40 @@ async function confirmarDescontoVale(parcelaId,aplicacoes){
 // Lança uma saída nova pro colaborador (valor + data + observação + forma).
 // Pix vai direto pro Fluxo, na data informada, sem passar pelo caixa —
 // dinheiro passa pelo caixa_movimentos normal (precisa do caixa aberto).
+// Chamado sem argumento pelo botão único "Lançar vale" do topo da tela
+// Comissões a Pagar — nesse caso mostra o select de colaboradora dentro
+// do modal em vez de já vir com uma fixada (como antes, quando cada
+// linha tinha seu próprio botão).
 function abrirModalLancarVale(colaboradorId){
   if(!colabPermitido('fin_comissoes_vales')){showAlert('Você não tem permissão para lançar vales.');return;}
-  var c=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(x){return x.id===colaboradorId;});
-  window._valeColaboradorAtual=colaboradorId;
+  var wrapSelect=document.getElementById('modal-lancar-vale-colab-wrap');
+  var selEl=document.getElementById('vale-colaborador-select');
   var infoEl=document.getElementById('modal-lancar-vale-info');
-  if(infoEl)infoEl.innerHTML='<b>'+(c?c.nome:'Colaborador')+'</b>';
+  if(!colaboradorId){
+    window._valeColaboradorAtual=null;
+    if(selEl){
+      var ativos=(typeof colaboradores!=='undefined'?colaboradores:[]).filter(function(x){return x.status!=='Inativo';})
+        .slice().sort(function(a,b){return (a.nome||'').localeCompare(b.nome||'');});
+      selEl.innerHTML='<option value="">Selecione...</option>'+ativos.map(function(x){return '<option value="'+x.id+'">'+x.nome+'</option>';}).join('');
+      selEl.value='';
+    }
+    if(wrapSelect)wrapSelect.style.display='';
+    if(infoEl)infoEl.innerHTML='';
+  }else{
+    var c=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(x){return x.id===colaboradorId;});
+    window._valeColaboradorAtual=colaboradorId;
+    if(wrapSelect)wrapSelect.style.display='none';
+    if(infoEl)infoEl.innerHTML='<b>'+(c?c.nome:'Colaborador')+'</b>';
+  }
   var elValor=document.getElementById('vale-valor');if(elValor)elValor.value='';
   var elData=document.getElementById('vale-data');if(elData)elData.value=new Date().toISOString().slice(0,10);
   var elForma=document.getElementById('vale-forma');if(elForma)elForma.value='pix';
   var elObs=document.getElementById('vale-observacao');if(elObs)elObs.value='';
   openModal('modal-lancar-vale');
+}
+function onchangeValeColaboradorSelect(){
+  var selEl=document.getElementById('vale-colaborador-select');
+  window._valeColaboradorAtual=selEl?selEl.value:null;
 }
 async function confirmarLancarVale(){
   if(!colabPermitido('fin_comissoes_vales')){showAlert('Você não tem permissão para lançar vales.');return;}
@@ -11217,73 +11374,133 @@ function atualizarAvisoComissaoDashboard(){
   el.style.display='block';
   el.textContent=(atrasado?'⚠ Atrasado desde ':(pgAlvo.getTime()===hoje.getTime()?'📅 Hoje: ':'📅 Dia '+fmtDataBRCurta(pgAlvo)+': '))+'pagar R$ '+total.toFixed(2).replace('.',',')+' em comissões ('+doMesmoDia.length+' parcela'+(doMesmoDia.length>1?'s':'')+')';
 }
+function comissoesPagarNavMes(dir){
+  if(dir===0){
+    comissoesPagarMes=new Date(new Date().getFullYear(),new Date().getMonth(),1);
+  }else{
+    comissoesPagarMes=new Date(comissoesPagarMes.getFullYear(),comissoesPagarMes.getMonth()+dir,1);
+  }
+  renderComissoesAPagar();
+}
+function comissoesPagarAtualizarMesUI(){
+  var m=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  var el=document.getElementById('comissoes-pagar-mes-label');
+  if(el)el.textContent='‹ '+m[comissoesPagarMes.getMonth()]+'/'+comissoesPagarMes.getFullYear()+' ›';
+}
+// Preenche o select de colaboradora da tela (filtro) uma vez por render —
+// mantém o valor já escolhido se a colaboradora ainda existir na lista.
+function comissoesPagarPopularFiltroColab(){
+  var sel=document.getElementById('comissoes-pagar-filtro-colab');
+  if(!sel)return;
+  var atual=sel.value;
+  var ativos=(typeof colaboradores!=='undefined'?colaboradores:[]).filter(function(c){return c.status!=='Inativo';})
+    .slice().sort(function(a,b){return (a.nome||'').localeCompare(b.nome||'');});
+  sel.innerHTML='<option value="">Todas colaboradoras</option>'+ativos.map(function(c){return '<option value="'+c.id+'">'+c.nome+'</option>';}).join('');
+  if(ativos.some(function(c){return c.id===atual;}))sel.value=atual;
+}
+// Html de uma linha da tabela (comum ao bloco "Atrasados" e à tabela do
+// mês navegado) — sem botão de "Lançar vale" por linha (saiu um botão só
+// no topo da tela); só mostra o selo de vale pendente nas não pagas.
+function linhaComissaoPagarHtml(p,hoje){
+  var pg=new Date(p.pagamento);pg.setHours(0,0,0,0);
+  var atrasado=p.status!=='paga'&&pg<hoje;
+  var statusHtml=p.status==='paga'
+    ?'<span class="badge badge-green">✅ Pago</span>'
+    :(atrasado?'<span class="badge" style="background:#fef2f2;color:#dc2626">⚠ Atrasado</span>'
+      :(p.status==='aguardando'?'<span class="badge" style="background:#fff7ed;color:#9a3412">Aguardando fechamento</span>'
+        :'<span class="badge badge-gray">Em andamento</span>'));
+  var acoes='';
+  if(p.status==='paga'){
+    acoes='<span style="font-size:11px;color:#888">'+(p.formaPagamento||'')+'</span>';
+  }else if(p.fechadaNoBanco){
+    acoes='<button class="btn btn-primary btn-sm" onclick="abrirModalPagarComissao('+p.fechadaId+')">💰 Marcar como pago</button>';
+  }else if(p.status==='aguardando'){
+    acoes='<button class="btn btn-outline btn-sm" onclick="fecharParcelaComissao(\''+p.colaboradorId+'\',\''+dataIsoDe(p.inicio)+'\',\''+dataIsoDe(p.fim)+'\','+p.num+')">🔒 Fechar parcela</button>';
+  }else{
+    acoes='<span style="font-size:11px;color:#aaa">período em andamento</span>';
+  }
+  if(p.status!=='paga'&&colabPermitido('fin_comissoes_vales')){
+    var valesPend=(typeof valesPendentesDoColab==='function')?valesPendentesDoColab(p.colaboradorId):[];
+    if(valesPend.length){
+      var totalVale=valesPend.reduce(function(s,v){return s+(parseFloat(v.valor_restante)||0);},0);
+      acoes+='<div style="margin-top:4px"><span class="badge" style="background:#fff7ed;color:#9a3412;font-size:10px">Vale R$ '+totalVale.toFixed(2).replace('.',',')+'</span></div>';
+    }
+  }
+  return '<tr>'
+    +'<td>'+p.colaboradorNome+'</td>'
+    +'<td>'+(dataIsoDe(p.inicio)===dataIsoDe(p.fim)?fmtDataBRCurta(p.inicio):(fmtDataBRCurta(p.inicio)+' a '+fmtDataBRCurta(p.fim)))+(p.pct<100?' ('+p.pct+'%)':'')+'</td>'
+    +'<td>'+p.qtd+'</td>'
+    +'<td>R$ '+p.totalBruto.toFixed(2).replace('.',',')+'</td>'
+    +'<td>'+p.comissaoPct+'%</td>'
+    +'<td style="font-weight:700">R$ '+p.comissaoVal.toFixed(2).replace('.',',')+'</td>'
+    +'<td>'+fmtDataBR(p.pagamento)+'</td>'
+    +'<td>'+statusHtml+'</td>'
+    +'<td>'+acoes+'</td>'
+    +'</tr>';
+}
 function renderComissoesAPagar(){
   if(typeof atualizarAvisoComissaoDashboard==='function')atualizarAvisoComissaoDashboard();
   var resumoEl=document.getElementById('comissoes-pagar-resumo');
   var tbEl=document.getElementById('comissoes-pagar-table');
+  var atrasadosWrap=document.getElementById('comissoes-pagar-atrasados-wrap');
+  var atrasadosTbEl=document.getElementById('comissoes-pagar-atrasados-table');
   if(!resumoEl||!tbEl)return;
   if(!window._colabsSupaCarregados){
     tbEl.innerHTML='<tr><td colspan="9" style="text-align:center;padding:24px;color:#aaa;font-size:13px"><span class="flora-spinner"></span>Carregando colaboradores...</td></tr>';
     return;
   }
-  var parcelas=todasParcelasAPagar();
+  comissoesPagarAtualizarMesUI();
+  comissoesPagarPopularFiltroColab();
+  var btnValeTopo=document.getElementById('btn-comissoes-pagar-lancar-vale');
+  if(btnValeTopo)btnValeTopo.style.display=colabPermitido('fin_comissoes_vales')?'':'none';
+  var filtroColab=document.getElementById('comissoes-pagar-filtro-colab');
+  var filtroColabVal=filtroColab?filtroColab.value:'';
+  var filtroStatus=document.getElementById('comissoes-pagar-filtro-status');
+  var filtroStatusVal=filtroStatus?filtroStatus.value:'';
+
+  var parcelasBase=todasParcelasAPagar();
   var hoje=new Date();hoje.setHours(0,0,0,0);
   var daqui7=new Date(hoje);daqui7.setDate(daqui7.getDate()+7);
-  var totalHoje=0,totalSemana=0,totalAtrasado=0;
-  parcelas.forEach(function(p){
+  var totalHoje=0,totalSemana=0;
+  parcelasBase.forEach(function(p){
     if(p.status==='paga')return;
     var pg=new Date(p.pagamento);pg.setHours(0,0,0,0);
     if(pg.getTime()===hoje.getTime())totalHoje+=p.comissaoVal;
     if(pg>=hoje&&pg<=daqui7)totalSemana+=p.comissaoVal;
-    if(pg<hoje)totalAtrasado+=p.comissaoVal;
   });
+  var atrasados=parcelasAtrasadasGlobal();
+  var totalAtrasado=atrasados.reduce(function(s,p){return s+p.comissaoVal;},0);
   resumoEl.innerHTML=
     '<div style="background:#f8f8f8;border-radius:9px;padding:14px;text-align:center"><div style="font-size:20px;font-weight:900">R$ '+totalHoje.toFixed(2).replace('.',',')+'</div><div style="font-size:11px;color:#888;margin-top:2px">Vence hoje</div></div>'
     +'<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:9px;padding:14px;text-align:center"><div style="font-size:20px;font-weight:900;color:#9a3412">R$ '+totalSemana.toFixed(2).replace('.',',')+'</div><div style="font-size:11px;color:#9a3412;margin-top:2px">Vence essa semana</div></div>'
     +'<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:9px;padding:14px;text-align:center"><div style="font-size:20px;font-weight:900;color:#dc2626">R$ '+totalAtrasado.toFixed(2).replace('.',',')+'</div><div style="font-size:11px;color:#dc2626;margin-top:2px">Atrasado</div></div>';
-  if(!parcelas.length){
-    tbEl.innerHTML='<tr><td colspan="9" style="text-align:center;padding:24px;color:#aaa">Nenhuma parcela de comissão no período.</td></tr>';
+
+  var atrasadosFiltrados=atrasados.filter(function(p){return !filtroColabVal||p.colaboradorId===filtroColabVal;});
+  if(atrasadosWrap&&atrasadosTbEl){
+    if(atrasadosFiltrados.length){
+      atrasadosWrap.style.display='';
+      atrasadosTbEl.innerHTML=atrasadosFiltrados.map(function(p){return linhaComissaoPagarHtml(p,hoje);}).join('');
+    }else{
+      atrasadosWrap.style.display='none';
+      atrasadosTbEl.innerHTML='';
+    }
+  }
+  var chavesAtrasados={};
+  atrasados.forEach(function(p){chavesAtrasados[chaveParcela(p)]=true;});
+
+  var parcelasMes=todasParcelasComPagamentoNoMes(comissoesPagarMes.getFullYear(),comissoesPagarMes.getMonth())
+    .filter(function(p){return !chavesAtrasados[chaveParcela(p)];})
+    .filter(function(p){return !filtroColabVal||p.colaboradorId===filtroColabVal;})
+    .filter(function(p){
+      if(filtroStatusVal==='apagar')return p.status!=='paga';
+      if(filtroStatusVal==='pagos')return p.status==='paga';
+      return true;
+    });
+  if(!parcelasMes.length){
+    tbEl.innerHTML='<tr><td colspan="9" style="text-align:center;padding:24px;color:#aaa">Nenhuma parcela de comissão nesse mês.</td></tr>';
     return;
   }
-  tbEl.innerHTML=parcelas.map(function(p){
-    var pg=new Date(p.pagamento);pg.setHours(0,0,0,0);
-    var atrasado=p.status!=='paga'&&pg<hoje;
-    var statusHtml=p.status==='paga'
-      ?'<span class="badge badge-green">✅ Pago</span>'
-      :(atrasado?'<span class="badge" style="background:#fef2f2;color:#dc2626">⚠ Atrasado</span>'
-        :(p.status==='aguardando'?'<span class="badge" style="background:#fff7ed;color:#9a3412">Aguardando fechamento</span>'
-          :'<span class="badge badge-gray">Em andamento</span>'));
-    var acoes='';
-    if(p.status==='paga'){
-      acoes='<span style="font-size:11px;color:#888">'+(p.formaPagamento||'')+'</span>';
-    }else if(p.fechadaNoBanco){
-      acoes='<button class="btn btn-primary btn-sm" onclick="abrirModalPagarComissao('+p.fechadaId+')">💰 Marcar como pago</button>';
-    }else if(p.status==='aguardando'){
-      acoes='<button class="btn btn-outline btn-sm" onclick="fecharParcelaComissao(\''+p.colaboradorId+'\',\''+dataIsoDe(p.inicio)+'\',\''+dataIsoDe(p.fim)+'\','+p.num+')">🔒 Fechar parcela</button>';
-    }else{
-      acoes='<span style="font-size:11px;color:#aaa">período em andamento</span>';
-    }
-    if(colabPermitido('fin_comissoes_vales')){
-      acoes+=' <button class="btn btn-outline btn-sm" onclick="abrirModalLancarVale(\''+p.colaboradorId+'\')">💳 Lançar vale</button>';
-      var valesPend=(typeof valesPendentesDoColab==='function')?valesPendentesDoColab(p.colaboradorId):[];
-      if(valesPend.length){
-        acoes+='<div style="margin-top:4px;font-size:10px;color:#9a3412">'+valesPend.map(function(v){
-          return 'Vale R$ '+(parseFloat(v.valor_restante)||0).toFixed(2).replace('.',',')+' <a href="#" onclick="cancelarVale('+v.id+');return false;" style="color:#dc2626">cancelar</a>';
-        }).join('<br>')+'</div>';
-      }
-    }
-    return '<tr>'
-      +'<td>'+p.colaboradorNome+'</td>'
-      +'<td>'+(dataIsoDe(p.inicio)===dataIsoDe(p.fim)?fmtDataBRCurta(p.inicio):(fmtDataBRCurta(p.inicio)+' a '+fmtDataBRCurta(p.fim)))+(p.pct<100?' ('+p.pct+'%)':'')+'</td>'
-      +'<td>'+p.qtd+'</td>'
-      +'<td>R$ '+p.totalBruto.toFixed(2).replace('.',',')+'</td>'
-      +'<td>'+p.comissaoPct+'%</td>'
-      +'<td style="font-weight:700">R$ '+p.comissaoVal.toFixed(2).replace('.',',')+'</td>'
-      +'<td>'+fmtDataBR(p.pagamento)+'</td>'
-      +'<td>'+statusHtml+'</td>'
-      +'<td>'+acoes+'</td>'
-      +'</tr>';
-  }).join('');
+  tbEl.innerHTML=parcelasMes.map(function(p){return linhaComissaoPagarHtml(p,hoje);}).join('');
 }
 // Modelo "Diário" (freelancer): comissão do dia (serviços Concluídos que
 // ELE executou, valor individual x %), paga no mesmo dia — reaproveita a
