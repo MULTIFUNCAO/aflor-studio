@@ -10335,7 +10335,7 @@ async function atualizarRemuneracaoSupa(r){
 // modelo diferente. comissaoConfigPorColab é indexado por colaborador_id;
 // colaborador sem linha própria usa CONFIG_COMISSAO_PADRAO (quinzenal,
 // parâmetros padrão do sistema).
-var CONFIG_COMISSAO_PADRAO={modelo:'quinzenal',quinz_fechamento_dia1:15,quinz_dias_pagamento_q1:2,quinz_ajuste_fim_semana:'antecipar',quinz_dia_util_pagamento_q2:5,mensal_pct_parcela1:50,mensal_dia_util_parcela1:5,mensal_dia_fixo_parcela2:20,sabado_conta_dia_util:false,comissionar_produtos:false};
+var CONFIG_COMISSAO_PADRAO={modelo:'quinzenal',quinz_fechamento_dia1:15,quinz_dias_pagamento_q1:4,quinz_ajuste_fim_semana:'antecipar',quinz_dia_util_pagamento_q2:5,mensal_pct_parcela1:50,mensal_dia_util_parcela1:5,mensal_dia_fixo_parcela2:20,sabado_conta_dia_util:false,comissionar_produtos:false};
 var comissaoConfigSalao=null; // regra padrão do salão (Configurações > Financeiro) — null até carregar
 var comissaoConfigPorColab={};
 var comissaoParcelas=[];
@@ -10443,7 +10443,7 @@ function gerarParcelasDoMes(cfg,ano,mesIdx){
   }
   // quinzenal (padrão)
   var fechQ1=cfg.quinz_fechamento_dia1||15;
-  var diasPagQ1=cfg.quinz_dias_pagamento_q1!=null?cfg.quinz_dias_pagamento_q1:2;
+  var diasPagQ1=cfg.quinz_dias_pagamento_q1!=null?cfg.quinz_dias_pagamento_q1:4;
   var ajusteQ1=cfg.quinz_ajuste_fim_semana||'antecipar';
   var ultimoDia=new Date(ano,mesIdx+1,0).getDate();
   var q1Inicio=new Date(ano,mesIdx,1),q1Fim=new Date(ano,mesIdx,fechQ1);
@@ -10469,7 +10469,7 @@ function gerarCiclosQuinzenalPersonalizado(cfg,refData){
   var pAncora=String(cfg.ciclo_data_ancora).split('-');
   var ancora=new Date(parseInt(pAncora[0],10),parseInt(pAncora[1],10)-1,parseInt(pAncora[2],10));
   var cicloDias=cfg.ciclo_dias||15;
-  var diasPag=cfg.ciclo_dias_pagamento!=null?cfg.ciclo_dias_pagamento:2;
+  var diasPag=cfg.ciclo_dias_pagamento!=null?cfg.ciclo_dias_pagamento:4;
   var refZ=new Date(refData.getFullYear(),refData.getMonth(),refData.getDate());
   var diffDias=Math.round((refZ-ancora)/86400000);
   var numCicloAtual=Math.floor(diffDias/cicloDias);
@@ -10894,7 +10894,7 @@ async function salvarComissaoConfigSalao(){
     salao_id:window.SALAO_ID,
     modelo:document.getElementById('cfgsalao-pagto-modelo')?.value||'quinzenal',
     quinz_fechamento_dia1:parseInt(document.getElementById('cfgsalao-pagto-quinz-fechamento')?.value,10)||15,
-    quinz_dias_pagamento_q1:parseInt(document.getElementById('cfgsalao-pagto-quinz-dias')?.value,10)||2,
+    quinz_dias_pagamento_q1:parseInt(document.getElementById('cfgsalao-pagto-quinz-dias')?.value,10)||4,
     quinz_ajuste_fim_semana:document.getElementById('cfgsalao-pagto-quinz-ajuste')?.value||'antecipar',
     quinz_dia_util_pagamento_q2:parseInt(document.getElementById('cfgsalao-pagto-quinz-diautil2')?.value,10)||5,
     mensal_pct_parcela1:parseFloat(document.getElementById('cfgsalao-pagto-mensal-pct1')?.value)||50,
@@ -11326,7 +11326,7 @@ async function salvarComissaoConfigColab(){
   var novo={
     colaborador_id:c.id,salao_id:window.SALAO_ID,modelo:modelo,
     quinz_fechamento_dia1:parseInt(document.getElementById('edit-pagto-quinz-fechamento')?.value,10)||15,
-    quinz_dias_pagamento_q1:parseInt(document.getElementById('edit-pagto-quinz-dias')?.value,10)||2,
+    quinz_dias_pagamento_q1:parseInt(document.getElementById('edit-pagto-quinz-dias')?.value,10)||4,
     quinz_ajuste_fim_semana:document.getElementById('edit-pagto-quinz-ajuste')?.value||'antecipar',
     quinz_dia_util_pagamento_q2:parseInt(document.getElementById('edit-pagto-quinz-diautil2')?.value,10)||5,
     mensal_pct_parcela1:parseFloat(document.getElementById('edit-pagto-mensal-pct1')?.value)||50,
