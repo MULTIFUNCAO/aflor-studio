@@ -6044,6 +6044,30 @@ tr.row-retorno-retornou td{background:#f0fff4}
     </div>
   </div>
 </div>
+<!-- Detalhe por atendimento de uma parcela de comissão — SOMENTE LEITURA, sem nenhuma ação que grave dado. -->
+<div class="modal-overlay" id="modal-detalhe-parcela-comissao">
+  <div class="modal" style="width:620px;max-width:94vw">
+    <div class="modal-header">
+      <span class="modal-title">Atendimentos da parcela</span>
+      <button class="modal-close" onclick="closeModal('modal-detalhe-parcela-comissao')">✕</button>
+    </div>
+    <div id="modal-detalhe-parcela-info" style="font-size:13px;color:#555;margin-bottom:12px;background:#f8f8f8;border-radius:8px;padding:10px"></div>
+    <div id="modal-detalhe-parcela-aviso" style="display:none;font-size:12px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:10px;margin-bottom:12px"></div>
+    <div style="max-height:320px;overflow:auto;border:1px solid #eee;border-radius:8px">
+      <table style="width:100%;font-size:12px">
+        <thead style="position:sticky;top:0;background:#fafafa">
+          <tr><th style="text-align:left;padding:6px 8px">Data</th><th style="text-align:left;padding:6px 8px">Cliente</th><th style="text-align:left;padding:6px 8px">Serviço</th><th style="text-align:right;padding:6px 8px">Valor base</th><th style="text-align:right;padding:6px 8px">Comissão</th></tr>
+        </thead>
+        <tbody id="modal-detalhe-parcela-itens"></tbody>
+      </table>
+    </div>
+    <div id="modal-detalhe-parcela-rodape" style="display:flex;justify-content:space-between;gap:10px;font-size:12px;font-weight:700;margin-top:10px;padding-top:10px;border-top:1px solid #eee"></div>
+    <div id="modal-detalhe-parcela-vales" style="margin-top:12px"></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:16px">
+      <button class="btn btn-outline" onclick="closeModal('modal-detalhe-parcela-comissao')">Fechar</button>
+    </div>
+  </div>
+</div>
 <div class="modal-overlay" id="modal-despesa">
   <div class="modal">
     <div class="modal-header">
@@ -11426,13 +11450,19 @@ function linhaComissaoPagarHtml(p,hoje){
       acoes+='<div style="margin-top:4px"><span class="badge" style="background:#fff7ed;color:#9a3412;font-size:10px">Vale R$ '+totalVale.toFixed(2).replace('.',',')+'</span></div>';
     }
   }
+  // Índice transiente (reconstruído a cada render) só pra reabrir a MESMA
+  // parcela já calculada no modal de detalhe por atendimento — nunca
+  // recalcula nada diferente do que já está na linha.
+  if(typeof window._comissoesPagarIndex==='undefined'||!window._comissoesPagarIndex)window._comissoesPagarIndex={};
+  var chaveLinha=chaveParcela(p);
+  window._comissoesPagarIndex[chaveLinha]=p;
   return '<tr>'
     +'<td>'+p.colaboradorNome+'</td>'
     +'<td>'+(dataIsoDe(p.inicio)===dataIsoDe(p.fim)?fmtDataBRCurta(p.inicio):(fmtDataBRCurta(p.inicio)+' a '+fmtDataBRCurta(p.fim)))+(p.pct<100?' ('+p.pct+'%)':'')+'</td>'
     +'<td>'+p.qtd+'</td>'
     +'<td>R$ '+p.totalBruto.toFixed(2).replace('.',',')+'</td>'
     +'<td>'+p.comissaoPct+'%</td>'
-    +'<td style="font-weight:700">R$ '+p.comissaoVal.toFixed(2).replace('.',',')+'</td>'
+    +'<td style="font-weight:700">R$ '+p.comissaoVal.toFixed(2).replace('.',',')+'<div><a href="#" onclick="abrirModalDetalheParcela(\''+chaveLinha+'\');return false;" style="font-size:10px;font-weight:400;color:#6366f1">🔍 Ver atendimentos</a></div></td>'
     +'<td>'+fmtDataBR(p.pagamento)+'</td>'
     +'<td>'+statusHtml+'</td>'
     +'<td>'+acoes+'</td>'
@@ -11501,6 +11531,90 @@ function renderComissoesAPagar(){
     return;
   }
   tbEl.innerHTML=parcelasMes.map(function(p){return linhaComissaoPagarHtml(p,hoje);}).join('');
+}
+// Modal SOMENTE LEITURA com o detalhe por atendimento de uma parcela de
+// comissão — nunca grava nada. Reaproveita a MESMA calcularComissaoPeriodo
+// (mesmos inicio/fim/pct) que já gerou o totalBruto/comissaoVal da linha,
+// então a lista nunca é um cálculo paralelo: é a mesma conta, itemizada.
+// Parcela já fechada/paga (fechadaNoBanco) tem o valor CONGELADO no banco —
+// se os atendimentos mudaram depois do fechamento, ou se o período já saiu
+// da janela de ~3 meses carregada em memória (ver carregarAgendamentosSupa),
+// a soma ao vivo pode divergir do valor congelado de propósito; por isso o
+// aviso de diferença é sempre calculado e mostrado quando relevante, nunca
+// escondido.
+function abrirModalDetalheParcela(chave){
+  var p=window._comissoesPagarIndex&&window._comissoesPagarIndex[chave];
+  if(!p){showAlert('Parcela não encontrada — a tela pode ter sido atualizada, tente de novo.');return;}
+  var c=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(x){return x.id===p.colaboradorId;});
+  if(!c){showAlert('Colaboradora não encontrada.');return;}
+  var pct=parseFloat(String(c.comissao||'0').replace('%',''))||0;
+  var calc=calcularComissaoPeriodo(c.nome,pct,p.inicio,p.fim,c.id);
+  var infoEl=document.getElementById('modal-detalhe-parcela-info');
+  var periodoTxt=dataIsoDe(p.inicio)===dataIsoDe(p.fim)?fmtDataBRCurta(p.inicio):(fmtDataBRCurta(p.inicio)+' a '+fmtDataBRCurta(p.fim));
+  if(infoEl)infoEl.innerHTML='<b>'+c.nome+'</b> — '+periodoTxt+(p.pct<100?' ('+p.pct+'% da parcela)':'')+' · pagamento em '+fmtDataBR(p.pagamento);
+  var itensEl=document.getElementById('modal-detalhe-parcela-itens');
+  if(itensEl){
+    if(!calc.itens.length){
+      itensEl.innerHTML='<tr><td colspan="5" style="text-align:center;padding:16px;color:#aaa">Nenhum atendimento encontrado em memória pra esse período.</td></tr>';
+    }else{
+      itensEl.innerHTML=calc.itens.map(function(a){
+        var valorBase=valorNumAgendamento(a);
+        var comissaoItem=valorBase*pct/100;
+        var pacoteBadge=(typeof agendamentoEhPacote==='function'&&agendamentoEhPacote(a))?' <span class="badge" style="background:#ede9fe;color:#6d28d9;font-size:9px">Pacote</span>':'';
+        return '<tr>'
+          +'<td style="padding:5px 8px">'+fmtDataBRCurta(a._dataAgenda)+'</td>'
+          +'<td style="padding:5px 8px">'+(a.cliente||'')+'</td>'
+          +'<td style="padding:5px 8px">'+(nomeServicoIndividual(a)||'')+pacoteBadge+'</td>'
+          +'<td style="padding:5px 8px;text-align:right">R$ '+valorBase.toFixed(2).replace('.',',')+'</td>'
+          +'<td style="padding:5px 8px;text-align:right;font-weight:700">R$ '+comissaoItem.toFixed(2).replace('.',',')+'</td>'
+          +'</tr>';
+      }).join('');
+    }
+  }
+  var rodapeEl=document.getElementById('modal-detalhe-parcela-rodape');
+  if(rodapeEl){
+    rodapeEl.innerHTML='<span>'+calc.itens.length+' atendimento'+(calc.itens.length!==1?'s':'')+'</span>'
+      +'<span>Faturamento: R$ '+calc.totalBruto.toFixed(2).replace('.',',')+'</span>'
+      +'<span>Comissão (100%): R$ '+calc.comissaoVal.toFixed(2).replace('.',',')+'</span>';
+  }
+  // "Esperado" reaplica a MESMA fórmula já usada por parcelasRelevantesColab/
+  // parcelasComPagamentoNoMes (comissão cheia × pct da parcela + salário
+  // incluso) — não é um valor novo, é a mesma conta que já gerou p.comissaoVal.
+  var esperado=calc.comissaoVal*(p.pct||100)/100+(p.salarioIncluso||0);
+  var diff=Math.round(((p.comissaoVal||0)-esperado)*100)/100;
+  var avisoEl=document.getElementById('modal-detalhe-parcela-aviso');
+  if(avisoEl){
+    if(Math.abs(diff)>0.01){
+      avisoEl.style.display='';
+      avisoEl.innerHTML='⚠ A soma dos atendimentos ('+(p.pct<100?('R$ '+esperado.toFixed(2).replace('.',',')+' já considerando '+p.pct+'% desta parcela'+((p.salarioIncluso||0)>0?' + salário fixo':'')):('R$ '+esperado.toFixed(2).replace('.',',')))+') é diferente do valor '+(p.fechadaNoBanco?'congelado no fechamento':'da parcela')+' (R$ '+(p.comissaoVal||0).toFixed(2).replace('.',',')+') — diferença de R$ '+Math.abs(diff).toFixed(2).replace('.',',')+(diff>0?' a mais na parcela':' a mais nos atendimentos')+'.'
+        +(p.fechadaNoBanco?' Pode ser atendimento editado depois do fechamento, ou período fora da janela recente carregada em memória.':'');
+    }else{
+      avisoEl.style.display='none';
+      avisoEl.innerHTML='';
+    }
+  }
+  var valesEl=document.getElementById('modal-detalhe-parcela-vales');
+  if(valesEl){
+    if(colabPermitido('fin_comissoes_vales')){
+      var valesPend=(typeof valesPendentesDoColab==='function')?valesPendentesDoColab(p.colaboradorId):[];
+      var calcVale=calcularDescontoVale(p.colaboradorId,p.comissaoVal||0);
+      var html='<div style="border-top:1px solid #eee;padding-top:10px;font-size:12px">';
+      if(valesPend.length){
+        html+='<div style="font-weight:700;margin-bottom:4px">Vales pendentes</div>'
+          +valesPend.map(function(v){return '<div style="display:flex;justify-content:space-between;color:#9a3412"><span>Vale de '+fmtDataBR(new Date(v.data+'T00:00:00'))+'</span><span>R$ '+(parseFloat(v.valor_restante)||0).toFixed(2).replace('.',',')+'</span></div>';}).join('');
+        html+='<div style="display:flex;justify-content:space-between;font-weight:800;border-top:1px solid #fed7aa;margin-top:6px;padding-top:6px"><span>Líquido a pagar desta parcela</span><span>R$ '+calcVale.valorLiquido.toFixed(2).replace('.',',')+'</span></div>';
+      }else{
+        html+='<div style="color:#888">Sem vales pendentes.</div>';
+      }
+      html+='</div>';
+      valesEl.innerHTML=html;
+      valesEl.style.display='';
+    }else{
+      valesEl.innerHTML='';
+      valesEl.style.display='none';
+    }
+  }
+  openModal('modal-detalhe-parcela-comissao');
 }
 // Modelo "Diário" (freelancer): comissão do dia (serviços Concluídos que
 // ELE executou, valor individual x %), paga no mesmo dia — reaproveita a
