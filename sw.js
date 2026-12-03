@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aflor-studio-v8';
+const CACHE_NAME = 'aflor-studio-v9';
 
 self.addEventListener('install', function(event) {
   self.skipWaiting();

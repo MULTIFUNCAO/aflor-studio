@@ -5953,18 +5953,57 @@ tr.row-retorno-retornou td{background:#f0fff4}
       <span class="modal-title">Marcar comissão como paga</span>
       <button class="modal-close" onclick="closeModal('modal-pagar-comissao')">✕</button>
     </div>
-    <div id="modal-pagar-comissao-info" style="font-size:13px;color:#555;margin-bottom:14px;background:#f8f8f8;border-radius:8px;padding:10px"></div>
+    <div id="modal-pagar-comissao-info" style="font-size:13px;color:#555;margin-bottom:10px;background:#f8f8f8;border-radius:8px;padding:10px"></div>
+    <div id="modal-pagar-comissao-detalhe" style="font-size:13px;margin-bottom:14px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:10px"></div>
     <div class="form-group full">
       <label>Forma de pagamento</label>
-      <select id="pagar-comissao-forma">
+      <select id="pagar-comissao-forma" onchange="onchangePagarComissaoForma()">
+        <option value="">Selecione...</option>
         <option value="dinheiro">Dinheiro (sai do caixa de hoje)</option>
         <option value="pix">Pix</option>
         <option value="transferencia">Transferência</option>
       </select>
     </div>
+    <div class="form-group full">
+      <label>Data do pagamento</label>
+      <input type="date" id="pagar-comissao-data"/>
+      <div style="font-size:11px;color:#888;margin-top:4px">Em dinheiro, sempre entra no caixa de hoje — essa data só vale pro registro da comissão e pro Pix/Transferência.</div>
+    </div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
       <button class="btn btn-outline" onclick="closeModal('modal-pagar-comissao')">Cancelar</button>
-      <button class="btn btn-primary" onclick="confirmarPagamentoParcela()">Confirmar pagamento</button>
+      <button class="btn btn-primary" id="btn-confirmar-pagamento-comissao" disabled onclick="confirmarPagamentoParcela()">Confirmar pagamento</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="modal-lancar-vale">
+  <div class="modal" style="width:400px">
+    <div class="modal-header">
+      <span class="modal-title">Lançar vale / adiantamento</span>
+      <button class="modal-close" onclick="closeModal('modal-lancar-vale')">✕</button>
+    </div>
+    <div id="modal-lancar-vale-info" style="font-size:13px;color:#555;margin-bottom:14px;background:#f8f8f8;border-radius:8px;padding:10px"></div>
+    <div class="form-group full">
+      <label>Valor (R$)</label>
+      <input type="number" id="vale-valor" min="0.01" step="0.01" placeholder="0,00"/>
+    </div>
+    <div class="form-group full">
+      <label>Data do vale</label>
+      <input type="date" id="vale-data"/>
+    </div>
+    <div class="form-group full">
+      <label>Forma de pagamento</label>
+      <select id="vale-forma">
+        <option value="pix">Pix (direto no Fluxo, sem caixa)</option>
+        <option value="dinheiro">Dinheiro (sai do caixa de hoje)</option>
+      </select>
+    </div>
+    <div class="form-group full">
+      <label>Observação</label>
+      <input type="text" id="vale-observacao" placeholder="Opcional"/>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+      <button class="btn btn-outline" onclick="closeModal('modal-lancar-vale')">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmarLancarVale()">Lançar vale</button>
     </div>
   </div>
 </div>
@@ -10239,6 +10278,7 @@ var CONFIG_COMISSAO_PADRAO={modelo:'quinzenal',quinz_fechamento_dia1:15,quinz_di
 var comissaoConfigSalao=null; // regra padrão do salão (Configurações > Financeiro) — null até carregar
 var comissaoConfigPorColab={};
 var comissaoParcelas=[];
+var valesColaborador=[];
 // Cadeia de resolução: regra própria do colaborador > padrão do salão >
 // padrão do sistema. Salário fixo é sempre por colaborador (nunca entra
 // no padrão do salão).
@@ -10328,7 +10368,7 @@ function gerarParcelasDoMes(cfg,ano,mesIdx){
   // dias), que é errado pra quem é pago no mesmo dia — cada dia do mês é
   // o próprio período (início=fim=pagamento), 1 parcela de 100%. num
   // sempre 1 (cada dia só tem 1 parcela possível), igual ao que
-  // pagarComissaoDiaria() grava em comissao_parcelas.
+  // confirmarPagamentoDiario() grava em comissao_parcelas.
   if(cfg.modelo==='diario'){
     var ultimoDiaDiario=new Date(ano,mesIdx+1,0).getDate();
     var parcelasDiario=[];
@@ -10739,6 +10779,142 @@ async function carregarComissaoParcelasSupa(){
     if(typeof renderComissoesAPagar==='function')renderComissoesAPagar();
   }catch(e){console.log('err carregar comissao_parcelas',e);}
 }
+async function carregarValesColaboradorSupa(){
+  try{
+    if(!supa||!window.SALAO_ID)return;
+    var r=await supa.from('vales_colaborador').select('*').eq('salao_id',window.SALAO_ID);
+    valesColaborador=r.data||[];
+    if(typeof renderComissoesAPagar==='function')renderComissoesAPagar();
+  }catch(e){console.log('err carregar vales_colaborador',e);}
+}
+// Vales 'pendente' com saldo (valor_restante>0) de um colaborador, mais
+// antigo primeiro — é a ordem em que são consumidos ao pagar uma comissão.
+function valesPendentesDoColab(colaboradorId){
+  return valesColaborador.filter(function(v){
+    return v.colaborador_id===colaboradorId&&v.status==='pendente'&&(parseFloat(v.valor_restante)||0)>0;
+  }).sort(function(a,b){return (a.data||'').localeCompare(b.data||'');});
+}
+// Só CALCULA quanto de vale seria descontado — não grava nada. Quem chama
+// decide o valor líquido a lançar/pagar; só depois que o pagamento de
+// verdade (saída + parcela marcada paga) tiver sido confirmado é que
+// confirmarDescontoVale() grava o histórico e reduz o saldo dos vales.
+// Isso evita "gastar" um vale numa tentativa de pagamento que falhou no
+// meio do caminho.
+function calcularDescontoVale(colaboradorId,valorComissao){
+  var restante=parseFloat(valorComissao)||0;
+  var aplicacoes=[];
+  var vales=valesPendentesDoColab(colaboradorId);
+  for(var i=0;i<vales.length&&restante>0;i++){
+    var v=vales[i];
+    var disponivel=parseFloat(v.valor_restante)||0;
+    if(disponivel<=0)continue;
+    var aplicado=Math.round(Math.min(restante,disponivel)*100)/100;
+    aplicacoes.push({valeId:v.id,aplicado:aplicado});
+    restante=Math.round((restante-aplicado)*100)/100;
+  }
+  var totalAplicado=Math.round(aplicacoes.reduce(function(s,a){return s+a.aplicado;},0)*100)/100;
+  return {valorLiquido:Math.round(Math.max(0,restante)*100)/100,totalAplicado:totalAplicado,aplicacoes:aplicacoes};
+}
+// Roda só DEPOIS que o pagamento já foi confirmado — grava em vale_descontos
+// (ledger: quanto de qual vale foi usado em qual parcela) e reduz
+// valor_restante de cada vale aplicado (zera -> status 'descontado'). Saldo
+// que não couber na parcela atual fica pendente pra próxima automaticamente,
+// só porque valor_restante continua >0.
+async function confirmarDescontoVale(parcelaId,aplicacoes){
+  for(var i=0;i<(aplicacoes||[]).length;i++){
+    var ap=aplicacoes[i];
+    try{
+      var rDesc=await supa.from('vale_descontos').insert({salao_id:window.SALAO_ID,vale_id:ap.valeId,comissao_parcela_id:parcelaId,valor_aplicado:ap.aplicado});
+      if(rDesc.error){console.log('err gravar vale_desconto',rDesc.error);continue;}
+      var v=valesColaborador.find(function(x){return x.id===ap.valeId;});
+      var novoRestante=Math.round(Math.max(0,(v?parseFloat(v.valor_restante)||0:ap.aplicado)-ap.aplicado)*100)/100;
+      var novoStatus=novoRestante<=0?'descontado':'pendente';
+      var rUp=await supa.from('vales_colaborador').update({valor_restante:novoRestante,status:novoStatus}).eq('id',ap.valeId).eq('salao_id',window.SALAO_ID);
+      if(rUp.error){console.log('err atualizar vale',rUp.error);continue;}
+      if(v){v.valor_restante=novoRestante;v.status=novoStatus;}
+    }catch(e){console.log('err confirmar desconto vale',e);}
+  }
+  if(typeof renderComissoesAPagar==='function')renderComissoesAPagar();
+}
+// Lança uma saída nova pro colaborador (valor + data + observação + forma).
+// Pix vai direto pro Fluxo, na data informada, sem passar pelo caixa —
+// dinheiro passa pelo caixa_movimentos normal (precisa do caixa aberto).
+function abrirModalLancarVale(colaboradorId){
+  if(!colabPermitido('fin_comissoes_vales')){showAlert('Você não tem permissão para lançar vales.');return;}
+  var c=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(x){return x.id===colaboradorId;});
+  window._valeColaboradorAtual=colaboradorId;
+  var infoEl=document.getElementById('modal-lancar-vale-info');
+  if(infoEl)infoEl.innerHTML='<b>'+(c?c.nome:'Colaborador')+'</b>';
+  var elValor=document.getElementById('vale-valor');if(elValor)elValor.value='';
+  var elData=document.getElementById('vale-data');if(elData)elData.value=new Date().toISOString().slice(0,10);
+  var elForma=document.getElementById('vale-forma');if(elForma)elForma.value='pix';
+  var elObs=document.getElementById('vale-observacao');if(elObs)elObs.value='';
+  openModal('modal-lancar-vale');
+}
+async function confirmarLancarVale(){
+  if(!colabPermitido('fin_comissoes_vales')){showAlert('Você não tem permissão para lançar vales.');return;}
+  var colaboradorId=window._valeColaboradorAtual;
+  var c=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(x){return x.id===colaboradorId;});
+  if(!c){showAlert('Colaborador não encontrado.');return;}
+  var valor=parseFloat(document.getElementById('vale-valor').value);
+  var dataIso=document.getElementById('vale-data').value;
+  var forma=document.getElementById('vale-forma').value;
+  var observacao=(document.getElementById('vale-observacao').value||'').trim();
+  if(!valor||valor<=0){showAlert('Informe um valor válido.');return;}
+  if(!dataIso){showAlert('Informe a data do vale.');return;}
+  var descricao='Vale — '+c.nome+(observacao?' ('+observacao+')':'');
+  try{
+    var fluxoLancamentoId=null;
+    if(forma==='dinheiro'){
+      if(!caixaState||!caixaState.aberto){showAlert('⚠️ Abra o caixa do dia antes de lançar vale em dinheiro.');return;}
+      // Vai pro caixa_movimentos de hoje — só migra pro fluxo_lancamentos
+      // quando o caixa fechar. fluxo_lancamento_id fica null até lá (mesma
+      // limitação que outras saídas manuais do caixa já têm hoje).
+      inserirMovimentoCaixa({tipo:'saida',categoria:'Vale / Adiantamento',descricao:descricao,valor:valor,forma:'dinheiro',profissional:c.nome});
+    }else{
+      var dm=dataIso.split('-');
+      var dataFmt=dm[2]+'/'+dm[1]+'/'+dm[0];
+      var _lanc={tipo:'saida',data:dataFmt,desc:descricao,cat:'Vale / Adiantamento',forma:'Pix',val:valor,status:'confirmado',prof:c.nome};
+      if(typeof fluxoLancamentos!=='undefined')fluxoLancamentos.push(_lanc);
+      var rFluxo=await supa.from('fluxo_lancamentos').insert({salao_id:window.SALAO_ID,data:dataIso,descricao:descricao,categoria:'Vale / Adiantamento',forma_pagamento:'Pix',valor:valor,tipo:'despesa',status:'confirmado',profissional:c.nome}).select('id').single();
+      if(rFluxo.error){showAlert('Erro ao lançar a saída no Fluxo: '+rFluxo.error.message);return;}
+      fluxoLancamentoId=rFluxo.data&&rFluxo.data.id;
+      if(typeof carregarFluxoLancamentosSupa==='function')carregarFluxoLancamentosSupa();
+    }
+    var rVale=await supa.from('vales_colaborador').insert({
+      salao_id:window.SALAO_ID,colaborador_id:colaboradorId,valor:valor,valor_restante:valor,
+      data:dataIso,observacao:observacao||null,status:'pendente',fluxo_lancamento_id:fluxoLancamentoId,
+      criado_por:window.SALAO_RESPONSAVEL||(typeof colaboradorLogado!=='undefined'?colaboradorLogado:'')||''
+    }).select('*').single();
+    if(rVale.error){showAlert('Saída lançada no Fluxo, mas erro ao registrar o vale: '+rVale.error.message);return;}
+    valesColaborador.push(rVale.data);
+    closeModal('modal-lancar-vale');
+    showAlert('✅ Vale de '+fmtCaixa(valor)+' lançado para '+c.nome+'.');
+    renderComissoesAPagar();
+  }catch(e){showAlert('Erro ao lançar vale: '+(e&&e.message?e.message:e));}
+}
+// Só cancela vale 100% intacto (nada descontado ainda) — um vale já
+// parcialmente usado está ligado a uma parcela já paga/congelada, cancelar
+// invalidaria essa conta. Nunca apaga a saída já lançada no Fluxo/Caixa —
+// só marca que esse vale não deve mais ser descontado de comissão nenhuma.
+async function cancelarVale(valeId){
+  if(!colabPermitido('fin_comissoes_vales')){showAlert('Você não tem permissão para cancelar vales.');return;}
+  var v=valesColaborador.find(function(x){return x.id===valeId;});
+  if(!v){showAlert('Vale não encontrado.');return;}
+  if((parseFloat(v.valor_restante)||0)!==(parseFloat(v.valor)||0)){
+    showAlert('Esse vale já foi parcialmente descontado de uma comissão — não pode mais ser cancelado.');
+    return;
+  }
+  if(!confirm('Cancelar o vale de '+fmtCaixa(parseFloat(v.valor)||0)+'? A saída já lançada no Fluxo/Caixa NÃO é apagada — só deixa de ser descontada de comissões futuras.'))return;
+  try{
+    var r=await supa.from('vales_colaborador').update({status:'cancelado',cancelado_em:new Date().toISOString(),cancelado_por:window.SALAO_RESPONSAVEL||(typeof colaboradorLogado!=='undefined'?colaboradorLogado:'')||''}).eq('id',valeId).eq('salao_id',window.SALAO_ID).select('*').single();
+    if(r.error){showAlert('Erro ao cancelar vale: '+r.error.message);return;}
+    var idx=valesColaborador.findIndex(function(x){return x.id===valeId;});
+    if(idx>=0)valesColaborador[idx]=r.data;
+    showAlert('Vale cancelado.');
+    renderComissoesAPagar();
+  }catch(e){showAlert('Erro ao cancelar vale: '+(e&&e.message?e.message:e));}
+}
 var metasIndividuaisColab=[];
 function mesRefAtual(){
   var hoje=new Date();
@@ -11087,6 +11263,15 @@ function renderComissoesAPagar(){
     }else{
       acoes='<span style="font-size:11px;color:#aaa">período em andamento</span>';
     }
+    if(colabPermitido('fin_comissoes_vales')){
+      acoes+=' <button class="btn btn-outline btn-sm" onclick="abrirModalLancarVale(\''+p.colaboradorId+'\')">💳 Lançar vale</button>';
+      var valesPend=(typeof valesPendentesDoColab==='function')?valesPendentesDoColab(p.colaboradorId):[];
+      if(valesPend.length){
+        acoes+='<div style="margin-top:4px;font-size:10px;color:#9a3412">'+valesPend.map(function(v){
+          return 'Vale R$ '+(parseFloat(v.valor_restante)||0).toFixed(2).replace('.',',')+' <a href="#" onclick="cancelarVale('+v.id+');return false;" style="color:#dc2626">cancelar</a>';
+        }).join('<br>')+'</div>';
+      }
+    }
     return '<tr>'
       +'<td>'+p.colaboradorNome+'</td>'
       +'<td>'+(dataIsoDe(p.inicio)===dataIsoDe(p.fim)?fmtDataBRCurta(p.inicio):(fmtDataBRCurta(p.inicio)+' a '+fmtDataBRCurta(p.fim)))+(p.pct<100?' ('+p.pct+'%)':'')+'</td>'
@@ -11141,24 +11326,30 @@ function historicoDiariaColab(colab,dias){
 // comissao_parcelas — igual ao fluxo de "Fechar parcela" + "Confirmar
 // pagamento" dos outros modelos, só que num passo só (não faz sentido
 // "fechar" um dia que já terminou sem pagar).
-async function pagarComissaoDiaria(colaboradorId,forma){
+// Chamada só pelo dispatcher confirmarPagamentoParcela() quando o contexto do
+// modal é 'diario' — forma/dataIso/dataFmt/pagoEmIso já vêm escolhidos lá, não
+// tem select nem data inline aqui mais.
+async function confirmarPagamentoDiario(colaboradorId,forma,dataFmt,pagoEmIso){
   var c=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(x){return x.id===colaboradorId;});
   if(!c){showAlert('Colaborador não encontrado.');return;}
   var hoje=new Date();
   var hojeIso=dataIsoDe(hoje);
   var info=comissaoDiariaDoColab(c,hoje);
-  if(info.pago){showAlert('A comissão de hoje de '+c.nome+' já está marcada como paga.');return;}
-  if(info.valor<=0){showAlert('Nenhuma comissão a pagar hoje pra '+c.nome+'.');return;}
-  if(forma==='dinheiro'&&(!caixaState||!caixaState.aberto)){showAlert('⚠️ Abra o caixa do dia antes de pagar em dinheiro.');return;}
-  var descricao='Comissão diária — '+c.nome+' ('+fmtDataBRCurta(hoje)+')';
+  if(info.pago){showAlert('A comissão de hoje de '+c.nome+' já está marcada como paga.');closeModal('modal-pagar-comissao');return;}
+  if(info.valor<=0){showAlert('Nenhuma comissão a pagar hoje pra '+c.nome+'.');closeModal('modal-pagar-comissao');return;}
+  var calc=calcularDescontoVale(colaboradorId,info.valor);
+  var valorLiquido=Math.round(calc.valorLiquido*100)/100;
+  if(valorLiquido>0&&forma==='dinheiro'&&(!caixaState||!caixaState.aberto)){showAlert('⚠️ Abra o caixa do dia antes de pagar em dinheiro.');return;}
+  var descricao='Comissão diária — '+c.nome+' ('+fmtDataBRCurta(hoje)+')'+(calc.totalAplicado>0?' — líquido após vale de R$ '+calc.totalAplicado.toFixed(2).replace('.',','):'');
   try{
-    if(forma==='dinheiro'){
-      inserirMovimentoCaixa({tipo:'saida',categoria:'Comissao',descricao:descricao,valor:info.valor,forma:'dinheiro',profissional:c.nome});
-    }else{
-      var dataFmt=String(hoje.getDate()).padStart(2,'0')+'/'+String(hoje.getMonth()+1).padStart(2,'0')+'/'+hoje.getFullYear();
-      var _lanc={tipo:'saida',data:dataFmt,desc:descricao,cat:'Comissao',forma:'Pix',val:info.valor,status:'confirmado',prof:c.nome};
-      if(typeof fluxoLancamentos!=='undefined')fluxoLancamentos.push(_lanc);
-      if(typeof fluxoInserirSupa==='function')fluxoInserirSupa(_lanc);
+    if(valorLiquido>0){
+      if(forma==='dinheiro'){
+        inserirMovimentoCaixa({tipo:'saida',categoria:'Comissao',descricao:descricao,valor:valorLiquido,forma:'dinheiro',profissional:c.nome});
+      }else{
+        var _lanc={tipo:'saida',data:dataFmt,desc:descricao,cat:'Comissao',forma:'Pix',val:valorLiquido,status:'confirmado',prof:c.nome};
+        if(typeof fluxoLancamentos!=='undefined')fluxoLancamentos.push(_lanc);
+        if(typeof fluxoInserirSupa==='function')fluxoInserirSupa(_lanc);
+      }
     }
     var pct=parseFloat(String(c.comissao||'0').replace('%',''))||0;
     var linha={
@@ -11166,13 +11357,16 @@ async function pagarComissaoDiaria(colaboradorId,forma){
       periodo_inicio:hojeIso,periodo_fim:hojeIso,parcela_num:1,parcela_pct:100,
       data_pagamento_prevista:hojeIso,qtd_atendimentos:info.qtd,faturamento:info.valor*100/(pct||100),
       comissao_pct:pct,valor_comissao:info.valor,salario_fixo_incluso:0,status:'paga',
-      pago_em:new Date().toISOString(),pago_por:window.SALAO_RESPONSAVEL||'',forma_pagamento:forma
+      pago_em:pagoEmIso,pago_por:window.SALAO_RESPONSAVEL||'',forma_pagamento:forma
     };
     var r=await supa.from('comissao_parcelas').upsert(linha,{onConflict:'colaborador_id,periodo_inicio,periodo_fim,parcela_num'}).select('*').single();
     if(r.error){showAlert('Pagamento lançado, mas erro ao marcar a comissão diária como paga: '+r.error.message);return;}
     var idx=comissaoParcelas.findIndex(function(x){return x.colaborador_id===colaboradorId&&x.periodo_inicio===hojeIso&&x.periodo_fim===hojeIso&&x.parcela_num===1;});
     if(idx>=0)comissaoParcelas[idx]=r.data;else comissaoParcelas.push(r.data);
-    showAlert('✅ Comissão diária de '+c.nome+' (R$ '+info.valor.toFixed(2).replace('.',',')+') paga e lançada no '+(forma==='dinheiro'?'caixa':'fluxo')+'.');
+    // Só "gasta" o(s) vale(s) agora que a parcela já está confirmada paga.
+    if(calc.totalAplicado>0)await confirmarDescontoVale(r.data.id,calc.aplicacoes);
+    closeModal('modal-pagar-comissao');
+    showAlert('✅ Comissão diária de '+c.nome+' (R$ '+info.valor.toFixed(2).replace('.',',')+') paga'+(calc.totalAplicado>0?' — líquido R$ '+valorLiquido.toFixed(2).replace('.',','):'')+' e lançada no '+(forma==='dinheiro'?'caixa':'fluxo')+'.');
     if(typeof renderCaixaDiaristasPendentes==='function')renderCaixaDiaristasPendentes();
     if(typeof renderComissoesAPagar==='function')renderComissoesAPagar();
   }catch(e){showAlert('Erro ao pagar comissão diária: '+(e&&e.message?e.message:e));}
@@ -11200,8 +11394,7 @@ function renderCaixaDiaristasPendentes(){
       return '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #f5f5f5;gap:10px">'
         +'<span style="font-size:13px;font-weight:700">Pagar '+d.colab.nome+': R$ '+d.valor.toFixed(2).replace('.',',')+'</span>'
         +'<div style="display:flex;gap:6px">'
-        +'<select id="diaria-forma-'+d.colab.id+'" style="font-size:11px;padding:4px 6px;border:1px solid #ddd;border-radius:6px"><option value="dinheiro">💵 Dinheiro</option><option value="pix">📱 Pix</option></select>'
-        +'<button class="btn btn-primary btn-sm" onclick="pagarComissaoDiaria(\''+d.colab.id+'\',document.getElementById(\'diaria-forma-'+d.colab.id+'\').value)">Marcar como pago</button>'
+        +'<button class="btn btn-primary btn-sm" onclick="abrirModalPagarComissaoDiaria(\''+d.colab.id+'\')">Marcar como pago</button>'
         +'</div></div>';
     }).join('');
 }
@@ -11231,42 +11424,102 @@ async function fecharParcelaComissao(colaboradorId,inicioIso,fimIso,num){
     renderComissoesAPagar();
   }catch(e){showAlert('Erro ao fechar parcela: '+(e&&e.message?e.message:e));}
 }
+// Prévia comum aos dois fluxos (parcela quinzenal/mensal e diário): bruto,
+// cada vale aplicado, e o líquido — exatamente o que vai ser lançado/pago.
+function montarPreviaPagamentoComissao(nomeColab,periodoTxt,valorBruto,calc){
+  var infoEl=document.getElementById('modal-pagar-comissao-info');
+  if(infoEl)infoEl.innerHTML='<b>'+nomeColab+'</b> — '+periodoTxt;
+  var detEl=document.getElementById('modal-pagar-comissao-detalhe');
+  if(!detEl)return;
+  var html='<div style="display:flex;justify-content:space-between"><span>Comissão</span><span>R$ '+valorBruto.toFixed(2).replace('.',',')+'</span></div>';
+  (calc.aplicacoes||[]).forEach(function(ap){
+    html+='<div style="display:flex;justify-content:space-between;color:#dc2626"><span>− Vale</span><span>R$ '+ap.aplicado.toFixed(2).replace('.',',')+'</span></div>';
+  });
+  html+='<div style="display:flex;justify-content:space-between;font-weight:800;border-top:1px solid #fed7aa;margin-top:6px;padding-top:6px"><span>Pagar</span><span>R$ '+calc.valorLiquido.toFixed(2).replace('.',',')+'</span></div>';
+  detEl.innerHTML=html;
+}
+function resetModalPagarComissaoForm(){
+  var sel=document.getElementById('pagar-comissao-forma');if(sel)sel.value='';
+  var dataEl=document.getElementById('pagar-comissao-data');if(dataEl)dataEl.value=new Date().toISOString().slice(0,10);
+  var btn=document.getElementById('btn-confirmar-pagamento-comissao');if(btn)btn.disabled=true;
+}
+function onchangePagarComissaoForma(){
+  var sel=document.getElementById('pagar-comissao-forma');
+  var btn=document.getElementById('btn-confirmar-pagamento-comissao');
+  if(btn)btn.disabled=!(sel&&sel.value);
+}
 function abrirModalPagarComissao(parcelaId){
   var p=comissaoParcelas.find(function(x){return x.id===parcelaId;});
   if(!p){showAlert('Parcela não encontrada.');return;}
   var c=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(x){return x.id===p.colaborador_id;});
-  window._parcelaPagamentoAtual=parcelaId;
-  var infoEl=document.getElementById('modal-pagar-comissao-info');
-  if(infoEl)infoEl.innerHTML='<b>'+(c?c.nome:'Colaborador')+'</b> — '+fmtDataBRCurta(new Date(p.periodo_inicio+'T00:00:00'))+' a '+fmtDataBRCurta(new Date(p.periodo_fim+'T00:00:00'))+'<br>Valor: <b>R$ '+parseFloat(p.valor_comissao).toFixed(2).replace('.',',')+'</b>';
+  window._pagamentoComissaoCtx={tipo:'parcela',parcelaId:parcelaId};
+  var valorBruto=parseFloat(p.valor_comissao)||0;
+  var calc=calcularDescontoVale(p.colaborador_id,valorBruto);
+  montarPreviaPagamentoComissao(c?c.nome:'Colaborador',fmtDataBRCurta(new Date(p.periodo_inicio+'T00:00:00'))+' a '+fmtDataBRCurta(new Date(p.periodo_fim+'T00:00:00')),valorBruto,calc);
+  resetModalPagarComissaoForm();
   openModal('modal-pagar-comissao');
 }
+// Mesmo modal do pagamento por parcela, mas pro modelo "Diário" — a
+// comissão de hoje ainda não existe em comissao_parcelas (só é gravada no
+// momento de confirmar), então o contexto guarda só o colaborador.
+function abrirModalPagarComissaoDiaria(colaboradorId){
+  var c=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(x){return x.id===colaboradorId;});
+  if(!c){showAlert('Colaborador não encontrado.');return;}
+  var info=comissaoDiariaDoColab(c,new Date());
+  if(info.pago){showAlert('A comissão de hoje de '+c.nome+' já está marcada como paga.');return;}
+  if(info.valor<=0){showAlert('Nenhuma comissão a pagar hoje pra '+c.nome+'.');return;}
+  window._pagamentoComissaoCtx={tipo:'diario',colaboradorId:colaboradorId};
+  var calc=calcularDescontoVale(colaboradorId,info.valor);
+  montarPreviaPagamentoComissao(c.nome,fmtDataBRCurta(new Date()),info.valor,calc);
+  resetModalPagarComissaoForm();
+  openModal('modal-pagar-comissao');
+}
+// Dispatcher do botão "Confirmar pagamento" do modal — decide entre parcela
+// (quinzenal/mensal, já existe em comissao_parcelas) e diário (upsert na
+// hora) conforme o contexto guardado ao abrir o modal.
 async function confirmarPagamentoParcela(){
-  var parcelaId=window._parcelaPagamentoAtual;
+  var ctx=window._pagamentoComissaoCtx;
+  if(!ctx){showAlert('Pagamento não encontrado.');return;}
+  var forma=document.getElementById('pagar-comissao-forma')?.value||'';
+  if(!forma){showAlert('Escolha a forma de pagamento.');return;}
+  var dataIso=document.getElementById('pagar-comissao-data')?.value||new Date().toISOString().slice(0,10);
+  var pagoEmIso=new Date(dataIso+'T12:00:00').toISOString();
+  var dm=dataIso.split('-');
+  var dataFmt=dm[2]+'/'+dm[1]+'/'+dm[0];
+  if(ctx.tipo==='diario'){
+    await confirmarPagamentoDiario(ctx.colaboradorId,forma,dataFmt,pagoEmIso);
+    return;
+  }
+  var parcelaId=ctx.parcelaId;
   var p=comissaoParcelas.find(function(x){return x.id===parcelaId;});
   if(!p){showAlert('Parcela não encontrada.');return;}
   var c=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(x){return x.id===p.colaborador_id;});
-  var forma=document.getElementById('pagar-comissao-forma')?.value||'pix';
-  var valor=parseFloat(p.valor_comissao)||0;
+  var valorBruto=parseFloat(p.valor_comissao)||0;
   var nomeColab=c?c.nome:('colaborador #'+p.colaborador_id);
   var periodoTxt=fmtDataBRCurta(new Date(p.periodo_inicio+'T00:00:00'))+' a '+fmtDataBRCurta(new Date(p.periodo_fim+'T00:00:00'));
-  var descricao='Comissão — '+nomeColab+' ('+periodoTxt+')';
+  var calc=calcularDescontoVale(p.colaborador_id,valorBruto);
+  var valor=Math.round(calc.valorLiquido*100)/100;
+  var descricao='Comissão — '+nomeColab+' ('+periodoTxt+')'+(calc.totalAplicado>0?' — líquido após vale de R$ '+calc.totalAplicado.toFixed(2).replace('.',','):'');
   try{
-    if(forma==='dinheiro'){
-      if(!caixaState||!caixaState.aberto){showAlert('⚠️ Abra o caixa do dia antes de pagar em dinheiro.');return;}
-      inserirMovimentoCaixa({tipo:'saida',categoria:'Comissao',descricao:descricao,valor:valor,forma:'dinheiro',profissional:nomeColab});
-    }else{
-      var hoje=new Date();
-      var dataFmt=String(hoje.getDate()).padStart(2,'0')+'/'+String(hoje.getMonth()+1).padStart(2,'0')+'/'+hoje.getFullYear();
-      var _lanc={tipo:'saida',data:dataFmt,desc:descricao,cat:'Comissao',forma:forma==='pix'?'Pix':'Transferência',val:valor,status:'confirmado',prof:nomeColab};
-      if(typeof fluxoLancamentos!=='undefined')fluxoLancamentos.push(_lanc);
-      if(typeof fluxoInserirSupa==='function')fluxoInserirSupa(_lanc);
+    if(valor>0){
+      if(forma==='dinheiro'){
+        if(!caixaState||!caixaState.aberto){showAlert('⚠️ Abra o caixa do dia antes de pagar em dinheiro.');return;}
+        inserirMovimentoCaixa({tipo:'saida',categoria:'Comissao',descricao:descricao,valor:valor,forma:'dinheiro',profissional:nomeColab});
+      }else{
+        var _lanc={tipo:'saida',data:dataFmt,desc:descricao,cat:'Comissao',forma:forma==='pix'?'Pix':'Transferência',val:valor,status:'confirmado',prof:nomeColab};
+        if(typeof fluxoLancamentos!=='undefined')fluxoLancamentos.push(_lanc);
+        if(typeof fluxoInserirSupa==='function')fluxoInserirSupa(_lanc);
+      }
     }
-    var r=await supa.from('comissao_parcelas').update({status:'paga',pago_em:new Date().toISOString(),pago_por:window.SALAO_RESPONSAVEL||'',forma_pagamento:forma}).eq('id',p.id).select('*').single();
+    var r=await supa.from('comissao_parcelas').update({status:'paga',pago_em:pagoEmIso,pago_por:window.SALAO_RESPONSAVEL||'',forma_pagamento:forma}).eq('id',p.id).eq('salao_id',window.SALAO_ID).select('*').single();
     if(r.error){showAlert('Pagamento registrado no financeiro, mas erro ao marcar a parcela como paga: '+r.error.message);return;}
     var idx=comissaoParcelas.findIndex(function(x){return x.id===p.id;});
     if(idx>=0)comissaoParcelas[idx]=r.data;
+    // Só "gasta" o(s) vale(s) agora que a parcela já está confirmada paga —
+    // se algo antes disso falhar, nenhum vale foi tocado, retry fica seguro.
+    if(calc.totalAplicado>0)await confirmarDescontoVale(p.id,calc.aplicacoes);
     closeModal('modal-pagar-comissao');
-    showAlert('✅ Comissão de '+nomeColab+' marcada como paga ('+forma+').');
+    showAlert('✅ Comissão de '+nomeColab+' marcada como paga ('+forma+')'+(calc.totalAplicado>0?' — líquido R$ '+valor.toFixed(2).replace('.',','):'')+'.');
     renderComissoesAPagar();
   }catch(e){showAlert('Erro ao registrar pagamento: '+(e&&e.message?e.message:e));}
 }
@@ -21657,6 +21910,7 @@ function carregarDadosDoSalao(){
   // quinzenal quando essa busca demorava mais que as outras).
   var pComissaoConfigColab=carregarComissaoConfigColabSupa();
   carregarComissaoParcelasSupa();
+  carregarValesColaboradorSupa();
   var pMetasIndColab=carregarMetasIndividuaisColabSupa();
   var pMensagens=carregarMensagensEquipeSupa();
   // Mesmo motivo do pComissaoConfigColab acima: sem isso, um pagamento
@@ -21817,7 +22071,7 @@ renderMetas();
 
 var caixaState={aberto:false,troco:0,horaAbertura:null,movimentos:[],tipoAtual:'entrada',formaAtual:''};
 var catEntradas=['Servico de cabelo','Manicure/Pedicure','Estetica','Produto vendido','Sinal/Reserva','Outros'];
-var catSaidas=['Compra de material','Aluguel/Conta','Comissao','Alimentacao','Transporte','Retirada pessoal (sócio)','Outros'];
+var catSaidas=['Compra de material','Aluguel/Conta','Comissao','Alimentacao','Transporte','Retirada pessoal (sócio)','Vale / Adiantamento','Outros'];
 var movIdCounter=1;
 var modoEdicaoMovimentoId=null;
 var modoEdicaoMovArrayIdx=null;
