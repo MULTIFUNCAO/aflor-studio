@@ -11575,7 +11575,7 @@ function abrirModalDetalheParcela(chave){
   if(rodapeEl){
     rodapeEl.innerHTML='<span>'+calc.itens.length+' atendimento'+(calc.itens.length!==1?'s':'')+'</span>'
       +'<span>Faturamento: R$ '+calc.totalBruto.toFixed(2).replace('.',',')+'</span>'
-      +'<span>Comissão (100%): R$ '+calc.comissaoVal.toFixed(2).replace('.',',')+'</span>';
+      +'<span>Comissão ('+pct+'%): R$ '+calc.comissaoVal.toFixed(2).replace('.',',')+'</span>';
   }
   // "Esperado" reaplica a MESMA fórmula já usada por parcelasRelevantesColab/
   // parcelasComPagamentoNoMes (comissão cheia × pct da parcela + salário
