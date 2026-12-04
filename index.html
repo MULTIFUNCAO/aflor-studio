@@ -1630,6 +1630,7 @@ tr.row-retorno-retornou td{background:#f0fff4}
           <button class="tab" id="fluxo-tab-mensal" onclick="switchFluxoTab('mensal',this)">📊 Semanal</button>
           <button class="tab" id="fluxo-tab-categorias" onclick="switchFluxoTab('categorias',this)">🏷 Categorias</button>
           <button class="tab" id="fluxo-tab-dre" onclick="switchFluxoTab('dre',this)">📑 DRE</button>
+          <button class="btn btn-outline btn-sm" onclick="abrirModalRankingClientes()">📊 Rankings</button>
           <button class="tab" id="fluxo-tab-taxascartao" onclick="switchFluxoTab('taxascartao',this)">💳 Taxas de Maquininha</button>
           <button class="btn btn-primary btn-sm" onclick="openModal('modal-lancamento-caixa');(function(){var h=new Date();document.getElementById('lanc-data').value=h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0')+'-'+String(h.getDate()).padStart(2,'0');})()">+ Lançamento</button>
         </div>
@@ -1719,6 +1720,51 @@ tr.row-retorno-retornou td{background:#f0fff4}
           <div style="background:#fff;border-radius:12px;border:1px solid #e5e5e5;overflow:hidden">
             <div style="padding:12px 16px;border-bottom:1px solid #f5f5f5;font-size:13px;font-weight:800;color:#ef4444">📤 Despesas por Categoria</div>
             <div id="fluxo-cat-despesas"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Detalhe por serviço de uma categoria de receita — SOMENTE LEITURA, nunca grava nada. -->
+      <div class="modal-overlay" id="modal-fluxo-cat-servicos">
+        <div class="modal" style="width:560px;max-width:94vw">
+          <div class="modal-header">
+            <span class="modal-title" id="modal-fluxo-cat-servicos-titulo">Serviços da categoria</span>
+            <button class="modal-close" onclick="closeModal('modal-fluxo-cat-servicos')">✕</button>
+          </div>
+          <div id="modal-fluxo-cat-servicos-aviso" style="display:none;font-size:12px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:10px;margin-bottom:12px"></div>
+          <div style="max-height:360px;overflow:auto;border:1px solid #eee;border-radius:8px">
+            <table style="width:100%;font-size:12px">
+              <thead style="position:sticky;top:0;background:#fafafa">
+                <tr><th style="text-align:left;padding:6px 8px">Serviço</th><th style="text-align:right;padding:6px 8px">Qtd</th><th style="text-align:right;padding:6px 8px">Faturamento</th><th style="text-align:right;padding:6px 8px">%</th></tr>
+              </thead>
+              <tbody id="modal-fluxo-cat-servicos-itens"></tbody>
+            </table>
+          </div>
+          <div id="modal-fluxo-cat-servicos-rodape" style="display:flex;justify-content:space-between;gap:10px;font-size:12px;font-weight:700;margin-top:10px;padding-top:10px;border-top:1px solid #eee"></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:16px">
+            <button class="btn btn-outline" onclick="closeModal('modal-fluxo-cat-servicos')">Fechar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ranking de clientes do mês — SOMENTE LEITURA, nunca grava nada. -->
+      <div class="modal-overlay" id="modal-fluxo-ranking-clientes">
+        <div class="modal" style="width:620px;max-width:94vw">
+          <div class="modal-header">
+            <span class="modal-title">Ranking de clientes</span>
+            <button class="modal-close" onclick="closeModal('modal-fluxo-ranking-clientes')">✕</button>
+          </div>
+          <div id="modal-fluxo-ranking-clientes-info" style="font-size:12px;color:#888;margin-bottom:10px"></div>
+          <div style="max-height:400px;overflow:auto;border:1px solid #eee;border-radius:8px">
+            <table style="width:100%;font-size:12px">
+              <thead style="position:sticky;top:0;background:#fafafa">
+                <tr><th style="text-align:left;padding:6px 8px">#</th><th style="text-align:left;padding:6px 8px">Cliente</th><th style="text-align:right;padding:6px 8px">Visitas</th><th style="text-align:right;padding:6px 8px">Total gasto</th><th style="text-align:right;padding:6px 8px">Ticket médio</th><th style="text-align:right;padding:6px 8px">Última visita</th></tr>
+              </thead>
+              <tbody id="modal-fluxo-ranking-clientes-itens"></tbody>
+            </table>
+          </div>
+          <div style="display:flex;justify-content:flex-end;margin-top:16px">
+            <button class="btn btn-outline" onclick="closeModal('modal-fluxo-ranking-clientes')">Fechar</button>
           </div>
         </div>
       </div>
@@ -19343,8 +19389,9 @@ function fluxoAgruparPorCat(lancs,tipo){
     return {cat:cat,val:map[cat],pct:total>0?Math.round(map[cat]/total*100):0};
   }).sort(function(a,b){return b.val-a.val;});
 }
-function fluxoCatRowHtml(r,cor,pctLabel){
-  return '<div style="padding:11px 16px;border-bottom:1px solid #f5f5f5"><div style="display:flex;justify-content:space-between;margin-bottom:4px"><span style="font-size:12px;font-weight:600">'+r.cat+'</span><span style="font-size:12px;font-weight:800;color:'+cor+'">R$ '+r.val.toLocaleString('pt-BR',{minimumFractionDigits:2})+'</span></div><div style="height:5px;background:#f0f0f0;border-radius:3px;overflow:hidden"><div style="height:100%;width:'+r.pct+'%;background:'+cor+';border-radius:3px"></div></div><div style="font-size:10px;color:#aaa;margin-top:2px">'+r.pct+'% '+pctLabel+'</div></div>';
+function fluxoCatRowHtml(r,cor,pctLabel,clicavel){
+  var attrsClique=clicavel?' onclick="abrirModalDetalheCategoria(\''+r.cat.replace(/'/g,"\\'")+'\')" style="cursor:pointer"':'';
+  return '<div'+attrsClique+' style="padding:11px 16px;border-bottom:1px solid #f5f5f5"><div style="display:flex;justify-content:space-between;margin-bottom:4px"><span style="font-size:12px;font-weight:600">'+r.cat+(clicavel?' <span style="color:#6366f1;font-weight:400">🔍</span>':'')+'</span><span style="font-size:12px;font-weight:800;color:'+cor+'">R$ '+r.val.toLocaleString('pt-BR',{minimumFractionDigits:2})+'</span></div><div style="height:5px;background:#f0f0f0;border-radius:3px;overflow:hidden"><div style="height:100%;width:'+r.pct+'%;background:'+cor+';border-radius:3px"></div></div><div style="font-size:10px;color:#aaa;margin-top:2px">'+r.pct+'% '+pctLabel+'</div></div>';
 }
 function renderFluxoCategorias(){
   var lancs=fluxoLancamentosDoMes();
@@ -19353,8 +19400,133 @@ function renderFluxoCategorias(){
   var vazio='<div style="padding:24px;text-align:center;color:#aaa;font-size:13px">Nenhum lançamento neste período.</div>';
   var elR=document.getElementById('fluxo-cat-receitas');
   var elD=document.getElementById('fluxo-cat-despesas');
-  if(elR)elR.innerHTML=receitas.length?receitas.map(function(r){return fluxoCatRowHtml(r,'#22c55e','das receitas');}).join(''):vazio;
-  if(elD)elD.innerHTML=despesas.length?despesas.map(function(r){return fluxoCatRowHtml(r,'#ef4444','das despesas');}).join(''):vazio;
+  if(elR)elR.innerHTML=receitas.length?receitas.map(function(r){return fluxoCatRowHtml(r,'#22c55e','das receitas',true);}).join(''):vazio;
+  if(elD)elD.innerHTML=despesas.length?despesas.map(function(r){return fluxoCatRowHtml(r,'#ef4444','das despesas',false);}).join(''):vazio;
+}
+// Detalhe por serviço de uma categoria de RECEITA — reaproveita os MESMOS
+// lançamentos e o MESMO filtro (tipo receita + confirmado + mesma categoria)
+// que fluxoAgruparPorCat() já usa pra somar o valor da categoria; só agrupa
+// um nível a mais, pelo nome do serviço (extraído do campo "desc", gravado
+// como "Serviço — Cliente" na hora do pagamento). A soma dos itens é a
+// MESMA soma da categoria — sem cálculo paralelo.
+function fluxoServicosPorCategoriaDoMes(categoria){
+  var lancs=fluxoLancamentosDoMes();
+  var mapa={},ordem=[],total=0;
+  lancs.forEach(function(l){
+    if(l.tipo!=='receita'||l.status!=='confirmado')return;
+    if((l.cat||'Outros')!==categoria)return;
+    var desc=l.desc||'';
+    var sep=desc.indexOf(' — ');
+    var nomeServ=sep>=0?desc.slice(0,sep):(desc||'(sem descrição)');
+    if(!mapa[nomeServ]){mapa[nomeServ]={servico:nomeServ,qtd:0,val:0};ordem.push(nomeServ);}
+    mapa[nomeServ].qtd++;
+    mapa[nomeServ].val+=(parseFloat(l.val)||0);
+    total+=(parseFloat(l.val)||0);
+  });
+  var itens=ordem.map(function(k){
+    var it=mapa[k];
+    return {servico:it.servico,qtd:it.qtd,val:it.val,pct:total>0?Math.round(it.val/total*100):0};
+  }).sort(function(a,b){return b.qtd-a.qtd||b.val-a.val;});
+  return {itens:itens,total:total};
+}
+function abrirModalDetalheCategoria(categoria){
+  var dados=fluxoServicosPorCategoriaDoMes(categoria);
+  var tituloEl=document.getElementById('modal-fluxo-cat-servicos-titulo');
+  if(tituloEl)tituloEl.textContent='Serviços — '+categoria;
+  var itensEl=document.getElementById('modal-fluxo-cat-servicos-itens');
+  if(itensEl){
+    if(!dados.itens.length){
+      itensEl.innerHTML='<tr><td colspan="4" style="text-align:center;padding:16px;color:#aaa">Nenhum lançamento encontrado nessa categoria.</td></tr>';
+    }else{
+      itensEl.innerHTML=dados.itens.map(function(it){
+        return '<tr>'
+          +'<td style="padding:5px 8px">'+it.servico+'</td>'
+          +'<td style="padding:5px 8px;text-align:right">'+it.qtd+'</td>'
+          +'<td style="padding:5px 8px;text-align:right;font-weight:700">R$ '+it.val.toFixed(2).replace('.',',')+'</td>'
+          +'<td style="padding:5px 8px;text-align:right">'+it.pct+'%</td>'
+          +'</tr>';
+      }).join('');
+    }
+  }
+  var rodapeEl=document.getElementById('modal-fluxo-cat-servicos-rodape');
+  if(rodapeEl)rodapeEl.innerHTML='<span>'+dados.itens.length+' serviço'+(dados.itens.length!==1?'s':'')+'</span><span>Total: R$ '+dados.total.toFixed(2).replace('.',',')+'</span>';
+  // Soma dos itens é a mesma soma da categoria por construção (mesmo filtro,
+  // mesmos lançamentos) — esse aviso só dispara se "cat" clicado não bater
+  // 1:1 com o valor já mostrado na linha (ex: linha recalculada entre o
+  // clique e a abertura do modal, ou arredondamento de centavos acumulado).
+  var catRow=fluxoAgruparPorCat(fluxoLancamentosDoMes(),'receita').find(function(r){return r.cat===categoria;});
+  var avisoEl=document.getElementById('modal-fluxo-cat-servicos-aviso');
+  if(avisoEl){
+    var diffCat=catRow?Math.round((catRow.val-dados.total)*100)/100:0;
+    if(catRow&&Math.abs(diffCat)>0.01){
+      avisoEl.style.display='';
+      avisoEl.innerHTML='⚠ A soma dos serviços (R$ '+dados.total.toFixed(2).replace('.',',')+') é diferente do valor da categoria (R$ '+catRow.val.toFixed(2).replace('.',',')+') — diferença de R$ '+Math.abs(diffCat).toFixed(2).replace('.',',')+'.';
+    }else{
+      avisoEl.style.display='none';
+      avisoEl.innerHTML='';
+    }
+  }
+  openModal('modal-fluxo-cat-servicos');
+}
+// Ranking de clientes do mês navegado no Fluxo (mesmo fluxoMes da aba
+// Categorias/DRE). fluxoLancamentos não tem id de cliente nem serve pra
+// contar "visitas" (pagamento parcelado gera várias linhas do mesmo
+// atendimento) — usa agendamentosPorData (atendimentos Concluído), a
+// mesma fonte que o resto do sistema já usa pra métricas de atendimento
+// (ex: motor de comissões), com o mesmo valorNumAgendamento(). Agrupa
+// pelo id do cliente cadastrado quando acha um nome correspondente
+// (normNomeComparacao, mesma comparação tolerante já usada em pacotes);
+// sem match, agrupa pelo nome mesmo.
+function fluxoRankingClientesDoMes(){
+  var mesRef=fluxoMes;
+  var mapa={},ordem=[];
+  if(typeof agendamentosPorData!=='undefined'&&agendamentosPorData){
+    Object.keys(agendamentosPorData).forEach(function(dk){
+      var d=dataKeyParaDate(dk);
+      if(!d||d.getMonth()!==mesRef.getMonth()||d.getFullYear()!==mesRef.getFullYear())return;
+      var diaObj=agendamentosPorData[dk]||{};
+      Object.keys(diaObj).forEach(function(k){
+        var a=diaObj[k];
+        if(!a||a.status!=='Concluído')return;
+        var nomeCliente=(a.cliente||'').trim();
+        if(!nomeCliente)return;
+        var cadastrado=(typeof clientes!=='undefined'?clientes:[]).find(function(x){return normNomeComparacao(x.nome)===normNomeComparacao(nomeCliente);});
+        var chave=cadastrado?('id:'+cadastrado.id):('nome:'+normNomeComparacao(nomeCliente));
+        if(!mapa[chave]){mapa[chave]={nome:cadastrado?cadastrado.nome:nomeCliente,visitas:0,total:0,ultima:null};ordem.push(chave);}
+        mapa[chave].visitas++;
+        mapa[chave].total+=valorNumAgendamento(a);
+        if(!mapa[chave].ultima||d>mapa[chave].ultima)mapa[chave].ultima=d;
+      });
+    });
+  }
+  return ordem.map(function(chave){
+    var it=mapa[chave];
+    return {nome:it.nome,visitas:it.visitas,total:it.total,ticketMedio:it.visitas>0?it.total/it.visitas:0,ultima:it.ultima};
+  }).sort(function(a,b){return b.total-a.total;});
+}
+function abrirModalRankingClientes(){
+  var lista=fluxoRankingClientesDoMes();
+  var m=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  var infoEl=document.getElementById('modal-fluxo-ranking-clientes-info');
+  if(infoEl)infoEl.textContent=m[fluxoMes.getMonth()]+'/'+fluxoMes.getFullYear()+' — '+lista.length+' cliente'+(lista.length!==1?'s':'')+' com atendimento concluído';
+  var itensEl=document.getElementById('modal-fluxo-ranking-clientes-itens');
+  if(itensEl){
+    if(!lista.length){
+      itensEl.innerHTML='<tr><td colspan="6" style="text-align:center;padding:16px;color:#aaa">Nenhum atendimento concluído nesse mês.</td></tr>';
+    }else{
+      itensEl.innerHTML=lista.map(function(c,idx){
+        return '<tr>'
+          +'<td style="padding:5px 8px;color:#aaa">'+(idx+1)+'</td>'
+          +'<td style="padding:5px 8px">'+c.nome+'</td>'
+          +'<td style="padding:5px 8px;text-align:right">'+c.visitas+'</td>'
+          +'<td style="padding:5px 8px;text-align:right;font-weight:700">R$ '+c.total.toFixed(2).replace('.',',')+'</td>'
+          +'<td style="padding:5px 8px;text-align:right">R$ '+c.ticketMedio.toFixed(2).replace('.',',')+'</td>'
+          +'<td style="padding:5px 8px;text-align:right">'+(c.ultima?fmtDataBRCurta(c.ultima):'-')+'</td>'
+          +'</tr>';
+      }).join('');
+    }
+  }
+  openModal('modal-fluxo-ranking-clientes');
 }
 function renderFluxoProjecao(totalR,totalD){
   var lucro=totalR-totalD;
