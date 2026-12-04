@@ -1747,6 +1747,29 @@ tr.row-retorno-retornou td{background:#f0fff4}
         </div>
       </div>
 
+      <!-- Lançamentos de uma categoria de DESPESA — SOMENTE LEITURA, nunca grava nada. -->
+      <div class="modal-overlay" id="modal-fluxo-cat-despesas">
+        <div class="modal" style="width:560px;max-width:94vw">
+          <div class="modal-header">
+            <span class="modal-title" id="modal-fluxo-cat-despesas-titulo">Lançamentos da categoria</span>
+            <button class="modal-close" onclick="closeModal('modal-fluxo-cat-despesas')">✕</button>
+          </div>
+          <div id="modal-fluxo-cat-despesas-aviso" style="display:none;font-size:12px;color:#9a3412;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:10px;margin-bottom:12px"></div>
+          <div style="max-height:360px;overflow:auto;border:1px solid #eee;border-radius:8px">
+            <table style="width:100%;font-size:12px">
+              <thead style="position:sticky;top:0;background:#fafafa">
+                <tr><th style="text-align:left;padding:6px 8px">Data</th><th style="text-align:left;padding:6px 8px">Descrição</th><th style="text-align:left;padding:6px 8px">Forma</th><th style="text-align:right;padding:6px 8px">Valor</th></tr>
+              </thead>
+              <tbody id="modal-fluxo-cat-despesas-itens"></tbody>
+            </table>
+          </div>
+          <div id="modal-fluxo-cat-despesas-rodape" style="display:flex;justify-content:space-between;gap:10px;font-size:12px;font-weight:700;margin-top:10px;padding-top:10px;border-top:1px solid #eee"></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:16px">
+            <button class="btn btn-outline" onclick="closeModal('modal-fluxo-cat-despesas')">Fechar</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Ranking de clientes do mês — SOMENTE LEITURA, nunca grava nada. -->
       <div class="modal-overlay" id="modal-fluxo-ranking-clientes">
         <div class="modal" style="width:620px;max-width:94vw">
@@ -19412,9 +19435,9 @@ function fluxoAgruparPorCat(lancs,tipo){
     return {cat:cat,val:map[cat],pct:total>0?Math.round(map[cat]/total*100):0};
   }).sort(function(a,b){return b.val-a.val;});
 }
-function fluxoCatRowHtml(r,cor,pctLabel,clicavel){
-  var attrsClique=clicavel?' onclick="abrirModalDetalheCategoria(\''+r.cat.replace(/'/g,"\\'")+'\')" style="cursor:pointer"':'';
-  return '<div'+attrsClique+' style="padding:11px 16px;border-bottom:1px solid #f5f5f5"><div style="display:flex;justify-content:space-between;margin-bottom:4px"><span style="font-size:12px;font-weight:600">'+r.cat+(clicavel?' <span style="color:#6366f1;font-weight:400">🔍</span>':'')+'</span><span style="font-size:12px;font-weight:800;color:'+cor+'">R$ '+r.val.toLocaleString('pt-BR',{minimumFractionDigits:2})+'</span></div><div style="height:5px;background:#f0f0f0;border-radius:3px;overflow:hidden"><div style="height:100%;width:'+r.pct+'%;background:'+cor+';border-radius:3px"></div></div><div style="font-size:10px;color:#aaa;margin-top:2px">'+r.pct+'% '+pctLabel+'</div></div>';
+function fluxoCatRowHtml(r,cor,pctLabel,handlerFn){
+  var attrsClique=handlerFn?' onclick="'+handlerFn+'(\''+r.cat.replace(/'/g,"\\'")+'\')" style="cursor:pointer"':'';
+  return '<div'+attrsClique+' style="padding:11px 16px;border-bottom:1px solid #f5f5f5"><div style="display:flex;justify-content:space-between;margin-bottom:4px"><span style="font-size:12px;font-weight:600">'+r.cat+(handlerFn?' <span style="color:#6366f1;font-weight:400">🔍</span>':'')+'</span><span style="font-size:12px;font-weight:800;color:'+cor+'">R$ '+r.val.toLocaleString('pt-BR',{minimumFractionDigits:2})+'</span></div><div style="height:5px;background:#f0f0f0;border-radius:3px;overflow:hidden"><div style="height:100%;width:'+r.pct+'%;background:'+cor+';border-radius:3px"></div></div><div style="font-size:10px;color:#aaa;margin-top:2px">'+r.pct+'% '+pctLabel+'</div></div>';
 }
 function renderFluxoCategorias(){
   var lancs=fluxoLancamentosDoMes();
@@ -19423,8 +19446,8 @@ function renderFluxoCategorias(){
   var vazio='<div style="padding:24px;text-align:center;color:#aaa;font-size:13px">Nenhum lançamento neste período.</div>';
   var elR=document.getElementById('fluxo-cat-receitas');
   var elD=document.getElementById('fluxo-cat-despesas');
-  if(elR)elR.innerHTML=receitas.length?receitas.map(function(r){return fluxoCatRowHtml(r,'#22c55e','das receitas',true);}).join(''):vazio;
-  if(elD)elD.innerHTML=despesas.length?despesas.map(function(r){return fluxoCatRowHtml(r,'#ef4444','das despesas',false);}).join(''):vazio;
+  if(elR)elR.innerHTML=receitas.length?receitas.map(function(r){return fluxoCatRowHtml(r,'#22c55e','das receitas','abrirModalDetalheCategoria');}).join(''):vazio;
+  if(elD)elD.innerHTML=despesas.length?despesas.map(function(r){return fluxoCatRowHtml(r,'#ef4444','das despesas','abrirModalDespesasCategoria');}).join(''):vazio;
 }
 // Detalhe por serviço de uma categoria de RECEITA — reaproveita os MESMOS
 // lançamentos e o MESMO filtro (tipo receita + confirmado + mesma categoria)
@@ -19490,6 +19513,60 @@ function abrirModalDetalheCategoria(categoria){
     }
   }
   openModal('modal-fluxo-cat-servicos');
+}
+// Lançamentos de uma categoria de DESPESA — reaproveita os MESMOS
+// lançamentos e o MESMO filtro (tipo despesa + confirmado + mesma
+// categoria) que fluxoAgruparPorCat() já usa pra somar o valor da
+// categoria; aqui só lista cada lançamento (sem agrupar, diferente da
+// receita) ordenado do maior pro menor valor — soma é a MESMA soma da
+// categoria, sem cálculo paralelo.
+function fluxoDespesasPorCategoriaDoMes(categoria){
+  var lancs=fluxoLancamentosDoMes();
+  var itens=[],total=0;
+  lancs.forEach(function(l){
+    if(l.tipo!=='despesa'||l.status!=='confirmado')return;
+    if((l.cat||'Outros')!==categoria)return;
+    var val=parseFloat(l.val)||0;
+    itens.push({data:l.data||'',desc:l.desc||'(sem descrição)',forma:l.forma||'',val:val});
+    total+=val;
+  });
+  itens.sort(function(a,b){return b.val-a.val;});
+  return {itens:itens,total:total};
+}
+function abrirModalDespesasCategoria(categoria){
+  var dados=fluxoDespesasPorCategoriaDoMes(categoria);
+  var tituloEl=document.getElementById('modal-fluxo-cat-despesas-titulo');
+  if(tituloEl)tituloEl.textContent='Lançamentos — '+categoria;
+  var itensEl=document.getElementById('modal-fluxo-cat-despesas-itens');
+  if(itensEl){
+    if(!dados.itens.length){
+      itensEl.innerHTML='<tr><td colspan="4" style="text-align:center;padding:16px;color:#aaa">Nenhum lançamento encontrado nessa categoria.</td></tr>';
+    }else{
+      itensEl.innerHTML=dados.itens.map(function(it){
+        return '<tr>'
+          +'<td style="padding:5px 8px">'+it.data+'</td>'
+          +'<td style="padding:5px 8px">'+it.desc+'</td>'
+          +'<td style="padding:5px 8px">'+it.forma+'</td>'
+          +'<td style="padding:5px 8px;text-align:right;font-weight:700">R$ '+it.val.toFixed(2).replace('.',',')+'</td>'
+          +'</tr>';
+      }).join('');
+    }
+  }
+  var rodapeEl=document.getElementById('modal-fluxo-cat-despesas-rodape');
+  if(rodapeEl)rodapeEl.innerHTML='<span>'+dados.itens.length+' lançamento'+(dados.itens.length!==1?'s':'')+'</span><span>Total: R$ '+dados.total.toFixed(2).replace('.',',')+'</span>';
+  var catRow=fluxoAgruparPorCat(fluxoLancamentosDoMes(),'despesa').find(function(r){return r.cat===categoria;});
+  var avisoEl=document.getElementById('modal-fluxo-cat-despesas-aviso');
+  if(avisoEl){
+    var diffCat=catRow?Math.round((catRow.val-dados.total)*100)/100:0;
+    if(catRow&&Math.abs(diffCat)>0.01){
+      avisoEl.style.display='';
+      avisoEl.innerHTML='⚠ A soma dos lançamentos (R$ '+dados.total.toFixed(2).replace('.',',')+') é diferente do valor da categoria (R$ '+catRow.val.toFixed(2).replace('.',',')+') — diferença de R$ '+Math.abs(diffCat).toFixed(2).replace('.',',')+'.';
+    }else{
+      avisoEl.style.display='none';
+      avisoEl.innerHTML='';
+    }
+  }
+  openModal('modal-fluxo-cat-despesas');
 }
 // Ranking de clientes do mês navegado no Fluxo (mesmo fluxoMes da aba
 // Categorias/DRE). fluxoLancamentos não tem id de cliente nem serve pra
