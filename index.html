@@ -1769,6 +1769,29 @@ tr.row-retorno-retornou td{background:#f0fff4}
         </div>
       </div>
 
+      <!-- Atendimentos de uma cliente do ranking — SOMENTE LEITURA, nunca grava nada. -->
+      <div class="modal-overlay" id="modal-fluxo-atendimentos-cliente">
+        <div class="modal" style="width:560px;max-width:94vw">
+          <div class="modal-header">
+            <span class="modal-title" id="modal-fluxo-atendimentos-cliente-titulo">Atendimentos</span>
+            <button class="modal-close" onclick="closeModal('modal-fluxo-atendimentos-cliente')">✕</button>
+          </div>
+          <div style="max-height:360px;overflow:auto;border:1px solid #eee;border-radius:8px">
+            <table style="width:100%;font-size:12px">
+              <thead style="position:sticky;top:0;background:#fafafa">
+                <tr><th style="text-align:left;padding:6px 8px">Data</th><th style="text-align:left;padding:6px 8px">Serviço</th><th style="text-align:left;padding:6px 8px">Profissional</th><th style="text-align:right;padding:6px 8px">Valor</th></tr>
+              </thead>
+              <tbody id="modal-fluxo-atendimentos-cliente-itens"></tbody>
+            </table>
+          </div>
+          <div id="modal-fluxo-atendimentos-cliente-rodape" style="display:flex;justify-content:space-between;gap:10px;font-size:12px;font-weight:700;margin-top:10px;padding-top:10px;border-top:1px solid #eee"></div>
+          <div style="display:flex;justify-content:space-between;margin-top:16px">
+            <button class="btn btn-outline" onclick="closeModal('modal-fluxo-atendimentos-cliente');openModal('modal-fluxo-ranking-clientes')">◀ Voltar ao ranking</button>
+            <button class="btn btn-outline" onclick="closeModal('modal-fluxo-atendimentos-cliente')">Fechar</button>
+          </div>
+        </div>
+      </div>
+
       <!-- TAB DRE -->
       <div id="fluxo-view-dre" style="display:none">
         <div style="background:#fff;border-radius:12px;border:1px solid #e5e5e5;overflow:hidden">
@@ -19501,11 +19524,12 @@ function fluxoRankingClientesDoMes(){
   }
   return ordem.map(function(chave){
     var it=mapa[chave];
-    return {nome:it.nome,visitas:it.visitas,total:it.total,ticketMedio:it.visitas>0?it.total/it.visitas:0,ultima:it.ultima};
+    return {chave:chave,nome:it.nome,visitas:it.visitas,total:it.total,ticketMedio:it.visitas>0?it.total/it.visitas:0,ultima:it.ultima};
   }).sort(function(a,b){return b.total-a.total;});
 }
 function abrirModalRankingClientes(){
   var lista=fluxoRankingClientesDoMes();
+  window._fluxoRankingLista=lista;
   var m=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   var infoEl=document.getElementById('modal-fluxo-ranking-clientes-info');
   if(infoEl)infoEl.textContent=m[fluxoMes.getMonth()]+'/'+fluxoMes.getFullYear()+' — '+lista.length+' cliente'+(lista.length!==1?'s':'')+' com atendimento concluído';
@@ -19515,9 +19539,9 @@ function abrirModalRankingClientes(){
       itensEl.innerHTML='<tr><td colspan="6" style="text-align:center;padding:16px;color:#aaa">Nenhum atendimento concluído nesse mês.</td></tr>';
     }else{
       itensEl.innerHTML=lista.map(function(c,idx){
-        return '<tr>'
+        return '<tr onclick="abrirModalAtendimentosCliente('+idx+')" style="cursor:pointer">'
           +'<td style="padding:5px 8px;color:#aaa">'+(idx+1)+'</td>'
-          +'<td style="padding:5px 8px">'+c.nome+'</td>'
+          +'<td style="padding:5px 8px">'+c.nome+' <span style="color:#6366f1;font-weight:400">🔍</span></td>'
           +'<td style="padding:5px 8px;text-align:right">'+c.visitas+'</td>'
           +'<td style="padding:5px 8px;text-align:right;font-weight:700">R$ '+c.total.toFixed(2).replace('.',',')+'</td>'
           +'<td style="padding:5px 8px;text-align:right">R$ '+c.ticketMedio.toFixed(2).replace('.',',')+'</td>'
@@ -19527,6 +19551,63 @@ function abrirModalRankingClientes(){
     }
   }
   openModal('modal-fluxo-ranking-clientes');
+}
+// Atendimentos de UMA cliente no mês — reaplica o MESMO agrupamento
+// (mesmo agendamentosPorData, mesmo mês, mesmo match por clientes[].id via
+// normNomeComparacao) que fluxoRankingClientesDoMes() já usa pra somar o
+// "Total gasto" da linha; só filtra pela chave clicada em vez de somar
+// tudo — a soma dos itens é a MESMA soma do ranking, sem cálculo paralelo.
+function fluxoAtendimentosClienteDoMes(chave){
+  var mesRef=fluxoMes;
+  var itens=[],total=0;
+  if(typeof agendamentosPorData!=='undefined'&&agendamentosPorData){
+    Object.keys(agendamentosPorData).forEach(function(dk){
+      var d=dataKeyParaDate(dk);
+      if(!d||d.getMonth()!==mesRef.getMonth()||d.getFullYear()!==mesRef.getFullYear())return;
+      var diaObj=agendamentosPorData[dk]||{};
+      Object.keys(diaObj).forEach(function(k){
+        var a=diaObj[k];
+        if(!a||a.status!=='Concluído')return;
+        var nomeCliente=(a.cliente||'').trim();
+        if(!nomeCliente)return;
+        var cadastrado=(typeof clientes!=='undefined'?clientes:[]).find(function(x){return normNomeComparacao(x.nome)===normNomeComparacao(nomeCliente);});
+        var chaveItem=cadastrado?('id:'+cadastrado.id):('nome:'+normNomeComparacao(nomeCliente));
+        if(chaveItem!==chave)return;
+        var valor=valorNumAgendamento(a);
+        itens.push({data:d,servico:nomeServicoIndividual(a)||a.servico||'',profissional:a.prof||'',valor:valor});
+        total+=valor;
+      });
+    });
+  }
+  itens.sort(function(a,b){return b.data-a.data;});
+  return {itens:itens,total:total};
+}
+function abrirModalAtendimentosCliente(idx){
+  var lista=window._fluxoRankingLista||[];
+  var c=lista[idx];
+  if(!c){showAlert('Cliente não encontrada — reabra o ranking e tente de novo.');return;}
+  var dados=fluxoAtendimentosClienteDoMes(c.chave);
+  var tituloEl=document.getElementById('modal-fluxo-atendimentos-cliente-titulo');
+  if(tituloEl)tituloEl.textContent='Atendimentos — '+c.nome;
+  var itensEl=document.getElementById('modal-fluxo-atendimentos-cliente-itens');
+  if(itensEl){
+    if(!dados.itens.length){
+      itensEl.innerHTML='<tr><td colspan="4" style="text-align:center;padding:16px;color:#aaa">Nenhum atendimento encontrado.</td></tr>';
+    }else{
+      itensEl.innerHTML=dados.itens.map(function(it){
+        return '<tr>'
+          +'<td style="padding:5px 8px">'+fmtDataBRCurta(it.data)+'</td>'
+          +'<td style="padding:5px 8px">'+it.servico+'</td>'
+          +'<td style="padding:5px 8px">'+it.profissional+'</td>'
+          +'<td style="padding:5px 8px;text-align:right;font-weight:700">R$ '+it.valor.toFixed(2).replace('.',',')+'</td>'
+          +'</tr>';
+      }).join('');
+    }
+  }
+  var rodapeEl=document.getElementById('modal-fluxo-atendimentos-cliente-rodape');
+  if(rodapeEl)rodapeEl.innerHTML='<span>'+dados.itens.length+' atendimento'+(dados.itens.length!==1?'s':'')+'</span><span>Total: R$ '+dados.total.toFixed(2).replace('.',',')+'</span>';
+  closeModal('modal-fluxo-ranking-clientes');
+  openModal('modal-fluxo-atendimentos-cliente');
 }
 function renderFluxoProjecao(totalR,totalD){
   var lucro=totalR-totalD;
