@@ -12576,7 +12576,13 @@ function calcularRealizadoMesAtual(nomeColab,colaboradorId,ano,mesIdx){
         var bate=(colaboradorId!=null&&ag.profissionalId===colaboradorId)||profAgendaIgual(ag.prof,nomeColab);
         if(!bate)return;
         var st=(ag.status||'').toLowerCase();
-        if(st==='concluido'||st==='concluído'||st==='pago'||st==='finalizado')total+=(ag.valor_num||0);
+        // valorNumAgendamento() (mesma usada em calcularComissaoPeriodo, que
+        // alimenta "Minhas Comissões") prioriza valorComissao — o valor do
+        // SERVIÇO daquele card, não o total da comanda inteira. Usar
+        // ag.valor_num aqui dobrava/triplicava o faturamento numa comanda
+        // com vários serviços (todo card da mesma comanda carrega o mesmo
+        // valor_num — ver comentário em carregarAgendamentosSupa).
+        if(st==='concluido'||st==='concluído'||st==='pago'||st==='finalizado')total+=valorNumAgendamento(ag);
       });
     });
   }catch(e){}
