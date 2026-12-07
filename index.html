@@ -2703,7 +2703,7 @@ tr.row-retorno-retornou td{background:#f0fff4}
 
         <!-- Cards resumo do dia -->
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px">
-          <div style="background:#fff;border-radius:12px;padding:16px;border:1px solid #e5e5e5;border-left:4px solid #111">
+          <div id="cv-card-atend-hoje" style="background:#fff;border-radius:12px;padding:16px;border:1px solid #e5e5e5;border-left:4px solid #111">
             <div style="font-size:10px;font-weight:700;color:#888;text-transform:uppercase;margin-bottom:6px">Atendimentos Hoje</div>
             <div style="font-size:28px;font-weight:900" id="cv-atend-hoje">3</div>
           </div>
@@ -2739,19 +2739,10 @@ tr.row-retorno-retornou td{background:#f0fff4}
           <div id="cv-comissoes" style="padding:14px"></div>
         </div>
 
-        <!-- Atendimentos do mês — logo abaixo de Minhas Comissões, já aberto -->
-        <div id="cv-atendimentos-periodo-wrap" style="display:none;background:#fff;border-radius:14px;border:1px solid #e5e5e5;margin-bottom:16px;overflow:hidden">
-          <div style="padding:14px 18px;border-bottom:1px solid #f5f5f5;cursor:pointer;display:flex;align-items:center;justify-content:space-between" onclick="cvToggleAtendimentosPeriodo()">
-            <div style="font-size:14px;font-weight:800" id="cv-atendimentos-periodo-titulo">Atendimentos do mês</div>
-            <span id="cv-atendimentos-periodo-seta" style="font-size:12px;color:#888">▼</span>
-          </div>
-          <div id="cv-atendimentos-periodo" style="padding:14px"></div>
-        </div>
-
         <!-- Minhas Metas Individuais -->
         <div style="background:#fff;border-radius:14px;border:1px solid #e5e5e5;margin-bottom:16px;overflow:hidden">
           <div style="padding:14px 18px;border-bottom:1px solid #f5f5f5">
-            <div style="font-size:14px;font-weight:800">🎯 Minhas Metas do Mês</div>
+            <div style="font-size:14px;font-weight:800" id="cv-metas-titulo">🎯 Minhas Metas do Mês</div>
             <div style="font-size:11px;color:#888;margin-top:2px">Faturamento, serviços e pacotes vendidos</div>
           </div>
           <div id="cv-metas-individuais" style="padding:14px"></div>
@@ -2783,7 +2774,7 @@ tr.row-retorno-retornou td{background:#f0fff4}
         </div>
 
         <!-- Agenda do dia -->
-        <div style="background:#fff;border-radius:14px;border:1px solid #e5e5e5;margin-bottom:16px;overflow:hidden">
+        <div id="cv-agenda-secao" style="background:#fff;border-radius:14px;border:1px solid #e5e5e5;margin-bottom:16px;overflow:hidden">
           <div style="padding:14px 18px;border-bottom:1px solid #f5f5f5;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
             <div style="font-size:14px;font-weight:800" id="cv-agenda-titulo">📅 Minha Agenda Hoje</div>
             <div style="display:flex;align-items:center;gap:6px">
@@ -2803,6 +2794,15 @@ tr.row-retorno-retornou td{background:#f0fff4}
             <div style="font-size:11px;color:#888;margin-top:2px">Movimentos do salão (valores conforme sua permissão)</div>
           </div>
           <div id="cv-caixa-conteudo" style="padding:14px"></div>
+        </div>
+
+        <!-- Atendimentos do mês — penúltima posição, logo acima de Mensagens, já aberto -->
+        <div id="cv-atendimentos-periodo-wrap" style="display:none;background:#fff;border-radius:14px;border:1px solid #e5e5e5;margin-bottom:16px;overflow:hidden">
+          <div style="padding:14px 18px;border-bottom:1px solid #f5f5f5;cursor:pointer;display:flex;align-items:center;justify-content:space-between" onclick="cvToggleAtendimentosPeriodo()">
+            <div style="font-size:14px;font-weight:800" id="cv-atendimentos-periodo-titulo">Atendimentos do mês</div>
+            <span id="cv-atendimentos-periodo-seta" style="font-size:12px;color:#888">▼</span>
+          </div>
+          <div id="cv-atendimentos-periodo" style="padding:14px"></div>
         </div>
 
         <!-- Mensagens -->
@@ -21988,9 +21988,13 @@ function cvRenderMetasIndividuais(){
   var colab=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(c){return c.nome===colaboradorLogado;});
   if(!metasIndEl||!colab){if(elMetasCount)elMetasCount.textContent='Sem metas';return;}
   var ano=cvComissoesMesAtual.getFullYear(),mesIdx=cvComissoesMesAtual.getMonth();
+  var mesesCvNomesMeta=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  var nomeMesMeta=mesesCvNomesMeta[mesIdx]+'/'+ano;
+  var elMetasTitulo=document.getElementById('cv-metas-titulo');
+  if(elMetasTitulo)elMetasTitulo.textContent='🎯 Minhas Metas de '+nomeMesMeta;
   var metaInd=metaIndividualDoMes(colab.id,mesRefDe(ano,mesIdx));
   if(!metaInd||(!metaInd.meta_faturamento&&!metaInd.meta_servicos_qtd&&!metaInd.meta_pacotes_qtd)){
-    metasIndEl.innerHTML='<div style="text-align:center;padding:20px;color:#aaa;font-size:13px">🎯 Nenhuma meta definida pra este mês ainda</div>';
+    metasIndEl.innerHTML='<div style="text-align:center;padding:20px;color:#aaa;font-size:13px">🎯 Nenhuma meta cadastrada para '+nomeMesMeta+' ainda</div>';
     if(elMetasCount)elMetasCount.textContent='Sem metas';
     return;
   }
@@ -22054,6 +22058,16 @@ function cvParcelaStatusInfo(p){
   if(p.pagamento<hojeZ)return{dot:'atrasado',txt:'⚠ Atrasado — devia pagar em '+fmtDataBR(p.pagamento)};
   return{dot:'pendente',txt:'⏳ A pagar em '+fmtDataBR(p.pagamento)};
 }
+// "Minha Agenda Hoje" e o card "Atendimentos Hoje" só fazem sentido pro dia
+// real de hoje — navegando pra um mês passado eles ficariam mostrando o
+// "hoje" de verdade junto de dados de outro mês, confuso. Escondidos
+// enquanto o mês navegado não é o atual; voltam normalmente no mês real.
+function cvAplicarVisibilidadeMesSelecionado(mostrar){
+  var secAgenda=document.getElementById('cv-agenda-secao');
+  var cardAtendHoje=document.getElementById('cv-card-atend-hoje');
+  if(secAgenda)secAgenda.style.display=mostrar?'':'none';
+  if(cardAtendHoje)cardAtendHoje.style.display=mostrar?'':'none';
+}
 // "Minhas Comissões" + "Atendimentos do período" — chamada tanto na
 // primeira entrada no painel quanto ao navegar de mês (cvComissoesNavegarMes).
 // Modelo "diário" não navega por mês (pago no mesmo dia, sem quinzena/mês
@@ -22069,6 +22083,7 @@ function cvRenderComissoesMes(){
   var atendPeriodoEl=document.getElementById('cv-atendimentos-periodo');
   if(comEl&&colab&&cfgColab&&cfgColab.modelo==='diario'){
     if(navWrap)navWrap.style.display='none';
+    cvAplicarVisibilidadeMesSelecionado(true);
     var mesesCvNomesDiario=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
     var elComCvDiario=document.getElementById('cv-data-comissoes');
     if(elComCvDiario)elComCvDiario.textContent=mesesCvNomesDiario[hojeCv.getMonth()]+' '+hojeCv.getFullYear();
@@ -22102,6 +22117,7 @@ function cvRenderComissoesMes(){
   var elComCv=document.getElementById('cv-data-comissoes');
   if(elComCv)elComCv.textContent=mesesCvNomes[mesIdx]+' '+ano;
   var ehMesAtualReal=(ano===hojeCv.getFullYear()&&mesIdx===hojeCv.getMonth());
+  cvAplicarVisibilidadeMesSelecionado(ehMesAtualReal);
   var btnNext=document.getElementById('cv-comissoes-btn-next');
   if(btnNext){btnNext.disabled=ehMesAtualReal;btnNext.style.opacity=ehMesAtualReal?'.4':'1';btnNext.style.cursor=ehMesAtualReal?'default':'pointer';}
   var resumo=cvComissaoResumoMes(colab,ano,mesIdx);
