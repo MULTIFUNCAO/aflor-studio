@@ -14226,7 +14226,7 @@ function sincronizarFormaSinalAgenda(key,forma){
 }
 function lancarEntradaCaixaAuto(desc,valor,forma,agendamentoId,taxaInfo){
   if(!caixaState.aberto)return null;
-  var opts={categoria:'Servico de cabelo',descricao:desc,valor:valor,forma:formaPagamentoParaCaixa(forma),agendamentoId:agendamentoId||null};
+  var opts={tipo:'entrada',categoria:'Servico de cabelo',descricao:desc,valor:valor,forma:formaPagamentoParaCaixa(forma),agendamentoId:agendamentoId||null};
   if(taxaInfo){opts.valorBruto=taxaInfo.valorBruto;opts.taxaPercentual=taxaInfo.taxaPercentual;opts.taxaValor=taxaInfo.taxaValor;opts.valorLiquido=taxaInfo.valorLiquido;}
   return inserirMovimentoCaixa(opts);
 }
@@ -23134,6 +23134,14 @@ function atualizarTotaisCaixa(){
   if(elCntEnt)elCntEnt.textContent=caixaState.movimentos.filter(function(m){return m.tipo==='entrada';}).length+' registros';
   var elCntSai=document.getElementById('card-count-saidas');
   if(elCntSai)elCntSai.textContent=caixaState.movimentos.filter(function(m){return m.tipo==='saida';}).length+' registros';
+  // Os quadros "Relação de Entradas/Saídas/Saldo" só eram preenchidos no momento
+  // em que o usuário abria o painel (ver toggleCardDetalhe) — se o painel já
+  // estava aberto e um novo movimento entrava depois, o conteúdo ficava
+  // congelado na foto antiga (ex: "Nenhuma saída" mesmo já havendo saída no dia).
+  ['entradas','saidas','saldo'].forEach(function(t){
+    var painel=document.getElementById('card-detalhe-'+t);
+    if(painel&&painel.style.display==='block')renderCardDetalhe(t);
+  });
   if(caixaState.movimentos.length===0){lista.innerHTML='<div style="padding:48px;text-align:center;color:var(--gray-400);font-size:13px">Nenhuma movimentacao ainda.</div>';return;}
   var html='<div style="padding:10px 20px;background:#f9fafb;border-bottom:1px solid #f0f0f0;display:flex;justify-content:space-between"><span style="font-size:12px;color:var(--gray-400)">Sinal inicial</span><span style="font-size:13px;font-weight:700;color:#f59e0b">'+fmtCaixa(caixaState.troco)+'</span></div>';
   caixaState.movimentos.slice().reverse().forEach(function(m){
