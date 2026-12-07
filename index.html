@@ -2725,9 +2725,16 @@ tr.row-retorno-retornou td{background:#f0fff4}
 
         <!-- Comissões -->
         <div style="background:#fff;border-radius:14px;border:1px solid #e5e5e5;margin-bottom:16px;overflow:hidden">
-          <div style="padding:14px 18px;border-bottom:1px solid #f5f5f5">
-            <div style="font-size:14px;font-weight:800">💰 Minhas Comissões</div>
-            <div id="cv-data-comissoes" style="font-size:11px;color:#888;margin-top:2px"></div>
+          <div style="padding:14px 18px;border-bottom:1px solid #f5f5f5;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <div>
+              <div style="font-size:14px;font-weight:800">💰 Minhas Comissões</div>
+              <div id="cv-data-comissoes" style="font-size:11px;color:#888;margin-top:2px"></div>
+            </div>
+            <div id="cv-comissoes-nav" style="display:none;align-items:center;gap:6px">
+              <button onclick="cvComissoesNavegarMes(-1)" style="width:28px;height:28px;border-radius:8px;border:1px solid #e5e5e5;background:#fff;cursor:pointer;font-size:13px;font-weight:700;color:#555">◀</button>
+              <span id="cv-comissoes-mes-label" style="font-size:12px;font-weight:700;color:#333;min-width:92px;text-align:center">—</span>
+              <button id="cv-comissoes-btn-next" onclick="cvComissoesNavegarMes(1)" style="width:28px;height:28px;border-radius:8px;border:1px solid #e5e5e5;background:#fff;cursor:pointer;font-size:13px;font-weight:700;color:#555">▶</button>
+            </div>
           </div>
           <div id="cv-comissoes" style="padding:14px"></div>
         </div>
@@ -21947,6 +21954,187 @@ function cvAgendaNavegar(delta){
   cvAgendaDataAtual=d;
   cvRenderAgendaDia();
 }
+// Mês navegado em "Minhas Comissões" — começa em novembro/2026 sempre que o
+// colaborador (re)entra no painel (mesma ideia do reset da agenda pra
+// "hoje"). As setas só andam mês a mês; nunca deixa ir além do mês real
+// atual (não tem dado nem parcela configurada pro futuro).
+var cvComissoesMesAtual=new Date(2026,10,1);
+function cvComissoesNavegarMes(delta){
+  var hojeReal=new Date();
+  var d=new Date(cvComissoesMesAtual.getFullYear(),cvComissoesMesAtual.getMonth()+delta,1);
+  if(d.getFullYear()>hojeReal.getFullYear()||(d.getFullYear()===hojeReal.getFullYear()&&d.getMonth()>hojeReal.getMonth()))return;
+  cvComissoesMesAtual=d;
+  cvRenderComissoesMes();
+}
+// Resumo de comissão de um colaborador pra um mês-calendário específico —
+// mesma lógica/funções usadas no restante do painel (periodosRelevantesColab,
+// calcularComissaoPeriodo, valorNumAgendamento já aplicam taxa de cartão e
+// rateio de pacote), só que agregando por mês navegável em vez do mês real
+// "hoje". periodosRelevantesColab só gera parcelas pro mês de refData (e o
+// anterior), por isso passamos uma data fake dentro do mês pedido; o
+// "emAndamento" de cada período é recalculado com o hoje REAL depois, pra
+// não marcar um mês passado/futuro como "em andamento" por engano.
+function cvComissaoResumoMes(colab,ano,mesIdx){
+  var refFake=new Date(ano,mesIdx,15);
+  var periodosTodos=periodosRelevantesColab(colab,refFake);
+  var hojeReal=new Date();
+  periodosTodos.forEach(function(p){p.emAndamento=hojeReal>=p.inicio&&hojeReal<=p.fim;});
+  var periodosDoMes=periodosTodos.filter(function(p){return p.inicio.getFullYear()===ano&&p.inicio.getMonth()===mesIdx;}).sort(function(a,b){return a.inicio-b.inicio;});
+  var itens=[];
+  periodosDoMes.forEach(function(p){itens=itens.concat(p.itens);});
+  itens.sort(function(a,b){return b._dataAgenda-a._dataAgenda||String(a.hora).localeCompare(String(b.hora));});
+  var parcelas=[];
+  periodosDoMes.forEach(function(p){p.parcelas.forEach(function(pc){parcelas.push({periodo:p,parcela:pc});});});
+  parcelas.sort(function(a,b){return a.parcela.pagamento-b.parcela.pagamento;});
+  var pctColab=parseFloat(String(colab.comissao||'0').replace('%',''))||0;
+  return {
+    periodos:periodosDoMes,itens:itens,parcelas:parcelas,
+    qtd:periodosDoMes.reduce(function(s,p){return s+p.qtd;},0),
+    totalBruto:periodosDoMes.reduce(function(s,p){return s+p.totalBruto;},0),
+    totalComissao:periodosDoMes.reduce(function(s,p){return s+p.totalComissao;},0),
+    comissaoPct:periodosDoMes.length?periodosDoMes[0].comissaoPct:pctColab
+  };
+}
+function cvParcelaStatusInfo(p){
+  if(p.status==='paga')return{dot:'pago',txt:'✅ Pago em '+fmtDataBR(new Date(p.pagoEm))};
+  var hojeZ=new Date();hojeZ.setHours(0,0,0,0);
+  if(p.pagamento<hojeZ)return{dot:'atrasado',txt:'⚠ Atrasado — devia pagar em '+fmtDataBR(p.pagamento)};
+  return{dot:'pendente',txt:'⏳ A pagar em '+fmtDataBR(p.pagamento)};
+}
+// "Minhas Comissões" + "Atendimentos do período" — chamada tanto na
+// primeira entrada no painel quanto ao navegar de mês (cvComissoesNavegarMes).
+// Modelo "diário" não navega por mês (pago no mesmo dia, sem quinzena/mês
+// pra fechar) — mantém o histórico dia-a-dia de sempre, com as setas
+// escondidas.
+function cvRenderComissoesMes(){
+  var comEl=document.getElementById('cv-comissoes');
+  var navWrap=document.getElementById('cv-comissoes-nav');
+  var colab=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(c){return c.nome===colaboradorLogado;});
+  var hojeCv=new Date();
+  var cfgColab=colab?configComissaoDoColab(colab.id):null;
+  var atendPeriodoWrapEl=document.getElementById('cv-atendimentos-periodo-wrap');
+  var atendPeriodoEl=document.getElementById('cv-atendimentos-periodo');
+  if(comEl&&colab&&cfgColab&&cfgColab.modelo==='diario'){
+    if(navWrap)navWrap.style.display='none';
+    var histDiaria=historicoDiariaColab(colab,14);
+    var totalMesDiaria=histDiaria.filter(function(h){return h.data.getMonth()===hojeCv.getMonth()&&h.data.getFullYear()===hojeCv.getFullYear();}).reduce(function(s,h){return s+h.valor;},0);
+    var elMesDiaria=document.getElementById('cv-comissao-mes');
+    if(elMesDiaria)elMesDiaria.textContent='R$ '+totalMesDiaria.toFixed(2).replace('.',',');
+    if(!histDiaria.length){
+      comEl.innerHTML='<div style="text-align:center;padding:14px;color:#aaa;font-size:13px">Nenhum atendimento nos últimos dias.</div>';
+    }else{
+      comEl.innerHTML='<div class="cv-com-section-title">Histórico (pagamento diário)</div>'+histDiaria.map(function(h,idx){
+        var info=idx===0
+          ?{dot:'andamento',txt:h.pago?('✅ Pago hoje'+(h.pagoEm?(' às '+new Date(h.pagoEm).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})):'')):'Hoje — a receber'}
+          :h.pago?{dot:'pago',txt:'✅ Pago em '+fmtDataBRCurta(h.data)}:{dot:'atrasado',txt:'⚠ Não pago'};
+        return '<div class="cv-com-timeline-item"><span class="cv-com-timeline-dot '+info.dot+'"></span>'
+          +'<div style="flex:1"><div style="font-size:12.5px;font-weight:700">'+fmtDataBR(h.data)+' · '+h.qtd+' atendimento(s)</div>'
+          +'<div style="font-size:11px;color:#888">'+info.txt+'</div></div>'
+          +'<span style="font-size:14px;font-weight:800">R$ '+h.valor.toFixed(2).replace('.',',')+'</span></div>';
+      }).join('');
+    }
+    if(atendPeriodoWrapEl)atendPeriodoWrapEl.style.display='none';
+    if(atendPeriodoEl)atendPeriodoEl.innerHTML='';
+    return;
+  }
+  if(!comEl||!colab)return;
+  if(navWrap)navWrap.style.display='flex';
+  var mesesCvNomes=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  var ano=cvComissoesMesAtual.getFullYear(),mesIdx=cvComissoesMesAtual.getMonth();
+  var lblMes=document.getElementById('cv-comissoes-mes-label');
+  if(lblMes)lblMes.textContent=mesesCvNomes[mesIdx]+'/'+ano;
+  var ehMesAtualReal=(ano===hojeCv.getFullYear()&&mesIdx===hojeCv.getMonth());
+  var btnNext=document.getElementById('cv-comissoes-btn-next');
+  if(btnNext){btnNext.disabled=ehMesAtualReal;btnNext.style.opacity=ehMesAtualReal?'.4':'1';btnNext.style.cursor=ehMesAtualReal?'default':'pointer';}
+  var resumo=cvComissaoResumoMes(colab,ano,mesIdx);
+  document.getElementById('cv-comissao-mes').textContent='R$ '+resumo.totalComissao.toFixed(2).replace('.',',');
+  if(!resumo.periodos.length){
+    comEl.innerHTML='<div style="text-align:center;padding:14px;color:#aaa;font-size:13px">Nenhum atendimento em '+mesesCvNomes[mesIdx]+'/'+ano+'.</div>';
+    if(atendPeriodoWrapEl)atendPeriodoWrapEl.style.display='none';
+    if(atendPeriodoEl)atendPeriodoEl.innerHTML='';
+    return;
+  }
+  var ultimoDiaMesCv=new Date(ano,mesIdx+1,0).getDate();
+  var inicioMesCv=new Date(ano,mesIdx,1),fimMesCv=new Date(ano,mesIdx,ultimoDiaMesCv);
+  var pctPeriodo=Math.max(0,Math.min(100,Math.round((hojeCv-inicioMesCv)/(fimMesCv-inicioMesCv||1)*100)));
+  var ticketMedio=resumo.qtd>0?(resumo.totalBruto/resumo.qtd):0;
+  var proxParcela=resumo.parcelas.map(function(l){return l.parcela;}).filter(function(p){return p.status!=='paga';}).sort(function(a,b){return a.pagamento-b.pagamento;})[0];
+  var diasFaltam=proxParcela?Math.max(0,Math.ceil((proxParcela.pagamento-hojeCv)/86400000)):null;
+  // Comparação com o mês-calendário anterior (mesmo colaborador, mesma conta)
+  var mesAntIdx=mesIdx-1,anoAntCv=ano;if(mesAntIdx<0){mesAntIdx=11;anoAntCv=ano-1;}
+  var totalMesAnterior=cvComissaoResumoMes(colab,anoAntCv,mesAntIdx).totalComissao;
+  var compHtml='';
+  if(totalMesAnterior>0){
+    var variacao=((resumo.totalComissao-totalMesAnterior)/totalMesAnterior)*100;
+    var subiu=variacao>=0;
+    compHtml='<div class="cv-com-compare '+(subiu?'up':'down')+'">'+(subiu?'▲':'▼')+' '+Math.abs(variacao).toFixed(0)+'% vs mês anterior</div>';
+  }
+  var heroLabel=ehMesAtualReal?'Você vai receber':'Comissão do mês';
+  var html='<div class="cv-com-hero">'
+    +'<div class="cv-com-hero-label">'+heroLabel+'</div>'
+    +'<div class="cv-com-hero-valor">R$ '+resumo.totalComissao.toFixed(2).replace('.',',')+'</div>'
+    +'<div class="cv-com-hero-sub">'
+    +'<span>'+fmtDataBRCurta(inicioMesCv)+' a '+fmtDataBRCurta(fimMesCv)+'</span>'
+    +(proxParcela?('<span class="cv-com-hero-badge">📅 '+fmtDataBR(proxParcela.pagamento)+(diasFaltam!=null?(diasFaltam===0?' · hoje!':' · faltam '+diasFaltam+'d'):'')+'</span>'):'')
+    +'</div>'
+    +'<div class="cv-com-progress-track"><div class="cv-com-progress-fill" style="width:'+pctPeriodo+'%"></div></div>'
+    +'<div class="cv-com-progress-labels"><span>'+pctPeriodo+'% do mês</span><span>'+resumo.qtd+' atendimento(s)</span></div>'
+    +'</div>'
+    +compHtml
+    +'<div class="cv-com-minicards">'
+    +'<div class="cv-com-minicard"><div class="cv-com-minicard-val">'+resumo.qtd+'</div><div class="cv-com-minicard-lbl">Atendimentos</div></div>'
+    +'<div class="cv-com-minicard"><div class="cv-com-minicard-val">R$ '+resumo.totalBruto.toFixed(0)+'</div><div class="cv-com-minicard-lbl">Faturamento</div></div>'
+    +'<div class="cv-com-minicard"><div class="cv-com-minicard-val">R$ '+ticketMedio.toFixed(0)+'</div><div class="cv-com-minicard-lbl">Ticket médio</div></div>'
+    +'<div class="cv-com-minicard"><div class="cv-com-minicard-val">'+resumo.comissaoPct+'%</div><div class="cv-com-minicard-lbl">Comissão</div></div>'
+    +'</div>';
+  html+='<div class="cv-com-section-title">Recebimentos</div>';
+  html+=resumo.parcelas.map(function(l){
+    var p=l.parcela,per=l.periodo;
+    var info=cvParcelaStatusInfo(p);
+    if(per.emAndamento)info={dot:'andamento',txt:'Em andamento · '+info.txt};
+    var tituloParcela=fmtDataBRCurta(per.inicio)+' a '+fmtDataBRCurta(per.fim)+(p.pct<100?' · parcela '+p.num+' ('+p.pct+'%)':'');
+    return '<div class="cv-com-timeline-item"><span class="cv-com-timeline-dot '+info.dot+'"></span>'
+      +'<div style="flex:1"><div style="font-size:12.5px;font-weight:700">'+tituloParcela+' · <span style="font-weight:400;color:#888">'+info.txt+'</span></div></div>'
+      +'<span style="font-size:14px;font-weight:800">R$ '+p.comissaoVal.toFixed(2).replace('.',',')+'</span></div>';
+  }).join('');
+  comEl.innerHTML=html;
+  // Atendimentos do mês — mesma ideia de antes (nomeServicoIndividual nunca
+  // mostra o combo inteiro da comanda, só a parte dele), agora agregando o
+  // mês inteiro (1 ou 2 quinzenas) em vez de só o período em andamento.
+  if(atendPeriodoWrapEl&&atendPeriodoEl){
+    if(resumo.itens.length){
+      atendPeriodoWrapEl.style.display='';
+      var elTituloAtendPeriodo=document.getElementById('cv-atendimentos-periodo-titulo');
+      if(elTituloAtendPeriodo)elTituloAtendPeriodo.textContent='Atendimentos de '+mesesCvNomes[mesIdx]+'/'+ano+' ('+resumo.itens.length+' atend. · '+fmtCaixa(resumo.totalComissao)+')';
+      var gruposPorDiaCv={},ordemDiasCv=[];
+      resumo.itens.forEach(function(a){
+        var chaveDiaCv=dataIsoDe(a._dataAgenda);
+        if(!gruposPorDiaCv[chaveDiaCv]){gruposPorDiaCv[chaveDiaCv]={data:a._dataAgenda,itens:[]};ordemDiasCv.push(chaveDiaCv);}
+        gruposPorDiaCv[chaveDiaCv].itens.push(a);
+      });
+      ordemDiasCv.sort(function(x,y){return gruposPorDiaCv[y].data-gruposPorDiaCv[x].data;});
+      atendPeriodoEl.innerHTML=ordemDiasCv.map(function(chaveDiaCv){
+        var g=gruposPorDiaCv[chaveDiaCv];
+        var totalDiaCv=g.itens.reduce(function(s,a){return s+valorNumAgendamento(a);},0);
+        var linhasDiaCv=g.itens.map(function(a){
+          var comissaoItem=valorNumAgendamento(a)*resumo.comissaoPct/100;
+          return '<div class="cv-com-atend-item"><div><div class="cv-com-atend-cliente">'+(a.cliente||'—')+'</div>'
+            +'<div class="cv-com-atend-meta">'+nomeServicoIndividual(a)+'</div></div>'
+            +'<div style="text-align:right"><div style="font-weight:700">R$ '+valorNumAgendamento(a).toFixed(2).replace('.',',')+'</div>'
+            +'<div class="cv-com-atend-meta">comissão R$ '+comissaoItem.toFixed(2).replace('.',',')+'</div></div></div>';
+        }).join('');
+        return '<div style="background:#f8f8f8;border-radius:10px;padding:10px 12px;margin-bottom:8px">'
+          +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px">'
+          +'<span style="font-size:11.5px;font-weight:800;color:#555">'+fmtDataBRCurta(g.data)+'</span>'
+          +'<span style="font-size:12px;font-weight:800">R$ '+totalDiaCv.toFixed(2).replace('.',',')+'</span>'
+          +'</div>'+linhasDiaCv+'</div>';
+      }).join('');
+    }else{
+      atendPeriodoWrapEl.style.display='none';
+      atendPeriodoEl.innerHTML='';
+    }
+  }
+}
 function cvToggleAtendimentosPeriodo(){
   var el=document.getElementById('cv-atendimentos-periodo');
   var seta=document.getElementById('cv-atendimentos-periodo-seta');
@@ -22256,141 +22444,11 @@ function entrarComoColaborador(nome){
       diariaWrap.style.display='none';
     }
   }
-  // Comissões — por período (quinzena ou parcelas do mês, de acordo com o
-  // modelo configurado pra esse colaborador). O período "em andamento" é
-  // calculado ao vivo (agendamentos Concluído x %); os demais usam o
-  // snapshot fechado se já existir, senão calculam ao vivo também (dona
-  // ainda não fechou).
-  var comEl=document.getElementById('cv-comissoes');
-  if(comEl&&colab&&cfgColabAtualDiaria&&cfgColabAtualDiaria.modelo==='diario'){
-    // Modelo "Diário": não existe quinzena/mês pra fechar — é pago no
-    // mesmo dia. Mostra histórico dia-a-dia (pago/a pagar) em vez da
-    // "Minhas Comissões" por período, que não faz sentido pra freelancer.
-    var histDiaria=historicoDiariaColab(colab,14);
-    var totalMesDiaria=histDiaria.filter(function(h){return h.data.getMonth()===hojeCv.getMonth()&&h.data.getFullYear()===hojeCv.getFullYear();}).reduce(function(s,h){return s+h.valor;},0);
-    var elMesDiaria=document.getElementById('cv-comissao-mes');
-    if(elMesDiaria)elMesDiaria.textContent='R$ '+totalMesDiaria.toFixed(2).replace('.',',');
-    if(!histDiaria.length){
-      comEl.innerHTML='<div style="text-align:center;padding:14px;color:#aaa;font-size:13px">Nenhum atendimento nos últimos dias.</div>';
-    }else{
-      comEl.innerHTML='<div class="cv-com-section-title">Histórico (pagamento diário)</div>'+histDiaria.map(function(h,idx){
-        var info=idx===0
-          ?{dot:'andamento',txt:h.pago?('✅ Pago hoje'+(h.pagoEm?(' às '+new Date(h.pagoEm).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})):'')):'Hoje — a receber'}
-          :h.pago?{dot:'pago',txt:'✅ Pago em '+fmtDataBRCurta(h.data)}:{dot:'atrasado',txt:'⚠ Não pago'};
-        return '<div class="cv-com-timeline-item"><span class="cv-com-timeline-dot '+info.dot+'"></span>'
-          +'<div style="flex:1"><div style="font-size:12.5px;font-weight:700">'+fmtDataBR(h.data)+' · '+h.qtd+' atendimento(s)</div>'
-          +'<div style="font-size:11px;color:#888">'+info.txt+'</div></div>'
-          +'<span style="font-size:14px;font-weight:800">R$ '+h.valor.toFixed(2).replace('.',',')+'</span></div>';
-      }).join('');
-    }
-  }else if(comEl&&colab){
-    var periodosCv=periodosRelevantesColab(colab,hojeCv).sort(function(a,b){return a.inicio-b.inicio;});
-    var atualP=periodosCv.filter(function(p){return p.emAndamento;}).pop()||periodosCv[periodosCv.length-1];
-    // "Comissão do Mês" precisa somar o MÊS inteiro (as 2 quinzenas, ou o
-    // mês cheio no modelo mensal) — usar só atualP.totalComissao mostrava
-    // apenas o período ATUAL (ex: R$0 logo no 1º dia da 2ª quinzena, mesmo
-    // já tendo comissão ganha na 1ª quinzena do mesmo mês).
-    var totalMesCv=periodosCv.filter(function(p){return p.inicio.getMonth()===hojeCv.getMonth()&&p.inicio.getFullYear()===hojeCv.getFullYear();}).reduce(function(s,p){return s+p.totalComissao;},0);
-    document.getElementById('cv-comissao-mes').textContent='R$ '+totalMesCv.toFixed(2).replace('.',',');
-    if(!atualP){
-      comEl.innerHTML='<div style="text-align:center;padding:14px;color:#aaa;font-size:13px">Nenhum período de comissão configurado ainda.</div>';
-    }else{
-      var anterioresP=periodosCv.filter(function(p){return p!==atualP;}).sort(function(a,b){return b.fim-a.fim;});
-      // Próxima data de pagamento (a parcela não-paga mais próxima do período atual)
-      var proxParcela=atualP.parcelas.filter(function(p){return p.status!=='paga';}).sort(function(a,b){return a.pagamento-b.pagamento;})[0]||atualP.parcelas[0];
-      var diasFaltam=proxParcela?Math.max(0,Math.ceil((proxParcela.pagamento-hojeCv)/86400000)):null;
-      var pctPeriodo=Math.max(0,Math.min(100,Math.round((hojeCv-atualP.inicio)/(atualP.fim-atualP.inicio||1)*100)));
-      var ticketMedio=atualP.qtd>0?(atualP.totalBruto/atualP.qtd):0;
-      // Comparação com o período do mês anterior (mesmo colaborador)
-      var mesAnteriorRef=anterioresP.filter(function(p){return p.inicio.getMonth()!==atualP.inicio.getMonth()||p.inicio.getFullYear()!==atualP.inicio.getFullYear();});
-      var totalMesAnterior=mesAnteriorRef.reduce(function(s,p){return s+p.totalComissao;},0);
-      var compHtml='';
-      if(totalMesAnterior>0){
-        var variacao=((atualP.totalComissao-totalMesAnterior)/totalMesAnterior)*100;
-        var subiu=variacao>=0;
-        compHtml='<div class="cv-com-compare '+(subiu?'up':'down')+'">'+(subiu?'▲':'▼')+' '+Math.abs(variacao).toFixed(0)+'% vs mês anterior</div>';
-      }
-      var html='<div class="cv-com-hero">'
-        +'<div class="cv-com-hero-label">Você vai receber</div>'
-        +'<div class="cv-com-hero-valor">R$ '+atualP.totalComissao.toFixed(2).replace('.',',')+'</div>'
-        +'<div class="cv-com-hero-sub">'
-        +'<span>'+fmtDataBRCurta(atualP.inicio)+' a '+fmtDataBRCurta(atualP.fim)+'</span>'
-        +(proxParcela?('<span class="cv-com-hero-badge">📅 '+fmtDataBR(proxParcela.pagamento)+(diasFaltam!=null?(diasFaltam===0?' · hoje!':' · faltam '+diasFaltam+'d'):'')+'</span>'):'')
-        +'</div>'
-        +'<div class="cv-com-progress-track"><div class="cv-com-progress-fill" style="width:'+pctPeriodo+'%"></div></div>'
-        +'<div class="cv-com-progress-labels"><span>'+pctPeriodo+'% do período</span><span>'+atualP.qtd+' atendimento(s)</span></div>'
-        +'</div>'
-        +compHtml
-        +'<div class="cv-com-minicards">'
-        +'<div class="cv-com-minicard"><div class="cv-com-minicard-val">'+atualP.qtd+'</div><div class="cv-com-minicard-lbl">Atendimentos</div></div>'
-        +'<div class="cv-com-minicard"><div class="cv-com-minicard-val">R$ '+atualP.totalBruto.toFixed(0)+'</div><div class="cv-com-minicard-lbl">Faturamento</div></div>'
-        +'<div class="cv-com-minicard"><div class="cv-com-minicard-val">R$ '+ticketMedio.toFixed(0)+'</div><div class="cv-com-minicard-lbl">Ticket médio</div></div>'
-        +'<div class="cv-com-minicard"><div class="cv-com-minicard-val">'+atualP.comissaoPct+'%</div><div class="cv-com-minicard-lbl">Comissão</div></div>'
-        +'</div>';
-      // Linha do tempo: parcelas do período atual + períodos anteriores (até 2)
-      html+='<div class="cv-com-section-title">Recebimentos</div>';
-      function parcelaStatusInfo(p){
-        if(p.status==='paga')return{dot:'pago',txt:'✅ Pago em '+fmtDataBR(new Date(p.pagoEm))};
-        var hojeZ=new Date();hojeZ.setHours(0,0,0,0);
-        if(p.pagamento<hojeZ)return{dot:'atrasado',txt:'⚠ Atrasado — devia pagar em '+fmtDataBR(p.pagamento)};
-        return{dot:'pendente',txt:'⏳ A pagar em '+fmtDataBR(p.pagamento)};
-      }
-      var linhas=[];
-      atualP.parcelas.forEach(function(p){linhas.push({periodo:atualP,parcela:p});});
-      anterioresP.slice(0,2).forEach(function(per){per.parcelas.forEach(function(p){linhas.push({periodo:per,parcela:p});});});
-      html+=linhas.map(function(l){
-        var p=l.parcela,per=l.periodo;
-        var info=parcelaStatusInfo(p);
-        if(per.emAndamento)info={dot:'andamento',txt:'Em andamento · '+info.txt};
-        var tituloParcela=fmtDataBRCurta(per.inicio)+' a '+fmtDataBRCurta(per.fim)+(p.pct<100?' · parcela '+p.num+' ('+p.pct+'%)':'');
-        return '<div class="cv-com-timeline-item"><span class="cv-com-timeline-dot '+info.dot+'"></span>'
-          +'<div style="flex:1"><div style="font-size:12.5px;font-weight:700">'+tituloParcela+' · <span style="font-weight:400;color:#888">'+info.txt+'</span></div></div>'
-          +'<span style="font-size:14px;font-weight:800">R$ '+p.comissaoVal.toFixed(2).replace('.',',')+'</span></div>';
-      }).join('');
-      comEl.innerHTML=html;
-    }
-  }
-  // Atendimentos do período — seção própria, separada do card "Minhas
-  // Comissões" (que fica só com o hero/progresso/minicards/Recebimentos).
-  // Mostra só o nome do serviço que ELE fez (nomeServicoIndividual — nunca
-  // o combo inteiro da comanda, ex: Leila 14/11 era "Corte de Cabelo +
-  // Escova M + Pedicure", agora é só "Corte de Cabelo"). Não existe pro
-  // modelo "diario" (o histórico dia-a-dia dele já cobre isso).
-  var atendPeriodoWrapEl=document.getElementById('cv-atendimentos-periodo-wrap');
-  var atendPeriodoEl=document.getElementById('cv-atendimentos-periodo');
-  if(atendPeriodoWrapEl&&atendPeriodoEl){
-    if(typeof atualP!=='undefined'&&atualP&&atualP.itens&&atualP.itens.length){
-      atendPeriodoWrapEl.style.display='';
-      var elTituloAtendPeriodo=document.getElementById('cv-atendimentos-periodo-titulo');
-      if(elTituloAtendPeriodo)elTituloAtendPeriodo.textContent='Atendimentos do período ('+atualP.itens.length+' atend. · '+fmtCaixa(atualP.totalComissao)+')';
-      var gruposPorDiaCv={},ordemDiasCv=[];
-      atualP.itens.forEach(function(a){
-        var chaveDiaCv=dataIsoDe(a._dataAgenda);
-        if(!gruposPorDiaCv[chaveDiaCv]){gruposPorDiaCv[chaveDiaCv]={data:a._dataAgenda,itens:[]};ordemDiasCv.push(chaveDiaCv);}
-        gruposPorDiaCv[chaveDiaCv].itens.push(a);
-      });
-      ordemDiasCv.sort(function(x,y){return gruposPorDiaCv[y].data-gruposPorDiaCv[x].data;});
-      atendPeriodoEl.innerHTML=ordemDiasCv.map(function(chaveDiaCv){
-        var g=gruposPorDiaCv[chaveDiaCv];
-        var totalDiaCv=g.itens.reduce(function(s,a){return s+valorNumAgendamento(a);},0);
-        var linhasDiaCv=g.itens.map(function(a){
-          var comissaoItem=valorNumAgendamento(a)*atualP.comissaoPct/100;
-          return '<div class="cv-com-atend-item"><div><div class="cv-com-atend-cliente">'+(a.cliente||'—')+'</div>'
-            +'<div class="cv-com-atend-meta">'+nomeServicoIndividual(a)+'</div></div>'
-            +'<div style="text-align:right"><div style="font-weight:700">R$ '+valorNumAgendamento(a).toFixed(2).replace('.',',')+'</div>'
-            +'<div class="cv-com-atend-meta">comissão R$ '+comissaoItem.toFixed(2).replace('.',',')+'</div></div></div>';
-        }).join('');
-        return '<div style="background:#f8f8f8;border-radius:10px;padding:10px 12px;margin-bottom:8px">'
-          +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px">'
-          +'<span style="font-size:11.5px;font-weight:800;color:#555">'+fmtDataBRCurta(g.data)+'</span>'
-          +'<span style="font-size:12px;font-weight:800">R$ '+totalDiaCv.toFixed(2).replace('.',',')+'</span>'
-          +'</div>'+linhasDiaCv+'</div>';
-      }).join('');
-    }else{
-      atendPeriodoWrapEl.style.display='none';
-      atendPeriodoEl.innerHTML='';
-    }
-  }
+  // Comissões — por mês navegável (ver cvRenderComissoesMes/cvComissoesNavegarMes).
+  // Sempre reabre em novembro/2026 quando entra/reentra no painel (mesma
+  // ideia do reset da agenda pra "hoje").
+  cvComissoesMesAtual=new Date(2026,10,1);
+  cvRenderComissoesMes();
   // Caixa (se permitido)
   var caixaSec=document.getElementById('cv-caixa-section');
   var caixaCont=document.getElementById('cv-caixa-conteudo');
