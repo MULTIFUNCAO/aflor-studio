@@ -2739,6 +2739,15 @@ tr.row-retorno-retornou td{background:#f0fff4}
           <div id="cv-comissoes" style="padding:14px"></div>
         </div>
 
+        <!-- Atendimentos do mês — logo abaixo de Minhas Comissões, já aberto -->
+        <div id="cv-atendimentos-periodo-wrap" style="display:none;background:#fff;border-radius:14px;border:1px solid #e5e5e5;margin-bottom:16px;overflow:hidden">
+          <div style="padding:14px 18px;border-bottom:1px solid #f5f5f5;cursor:pointer;display:flex;align-items:center;justify-content:space-between" onclick="cvToggleAtendimentosPeriodo()">
+            <div style="font-size:14px;font-weight:800" id="cv-atendimentos-periodo-titulo">Atendimentos do mês</div>
+            <span id="cv-atendimentos-periodo-seta" style="font-size:12px;color:#888">▼</span>
+          </div>
+          <div id="cv-atendimentos-periodo" style="padding:14px"></div>
+        </div>
+
         <!-- Minhas Metas Individuais -->
         <div style="background:#fff;border-radius:14px;border:1px solid #e5e5e5;margin-bottom:16px;overflow:hidden">
           <div style="padding:14px 18px;border-bottom:1px solid #f5f5f5">
@@ -2794,15 +2803,6 @@ tr.row-retorno-retornou td{background:#f0fff4}
             <div style="font-size:11px;color:#888;margin-top:2px">Movimentos do salão (valores conforme sua permissão)</div>
           </div>
           <div id="cv-caixa-conteudo" style="padding:14px"></div>
-        </div>
-
-        <!-- Atendimentos do período -->
-        <div id="cv-atendimentos-periodo-wrap" style="display:none;background:#fff;border-radius:14px;border:1px solid #e5e5e5;overflow:hidden">
-          <div style="padding:14px 18px;border-bottom:1px solid #f5f5f5;cursor:pointer;display:flex;align-items:center;justify-content:space-between" onclick="cvToggleAtendimentosPeriodo()">
-            <div style="font-size:14px;font-weight:800" id="cv-atendimentos-periodo-titulo">Atendimentos do período</div>
-            <span id="cv-atendimentos-periodo-seta" style="font-size:12px;color:#888">▶</span>
-          </div>
-          <div id="cv-atendimentos-periodo" style="padding:14px;display:none"></div>
         </div>
 
         <!-- Mensagens -->
@@ -11200,6 +11200,12 @@ function mesRefAtual(){
   var hoje=new Date();
   return hoje.getFullYear()+'-'+String(hoje.getMonth()+1).padStart(2,'0')+'-01';
 }
+// Mesmo formato de mesRefAtual(), mas pra um ano/mês arbitrário — usado pelo
+// seletor de mês do Painel do Colaborador (cvComissoesMesAtual), que precisa
+// buscar a meta individual de um mês diferente do real "hoje".
+function mesRefDe(ano,mesIdx){
+  return ano+'-'+String(mesIdx+1).padStart(2,'0')+'-01';
+}
 async function carregarMetasIndividuaisColabSupa(){
   try{
     if(!supa||!window.SALAO_ID)return;
@@ -11396,8 +11402,8 @@ async function enviarMensagemColab(){
   else showAlert('⚠️ Não consegui enviar a mensagem. Tente de novo.');
 }
 // ===== FIM Mensagens entre a dona e cada colaborador =====
-function metaIndividualDoMes(colaboradorId){
-  var mesRef=mesRefAtual();
+function metaIndividualDoMes(colaboradorId,mesRef){
+  mesRef=mesRef||mesRefAtual();
   return metasIndividuaisColab.find(function(m){return m.colaborador_id===colaboradorId&&m.mes_ref===mesRef;})||null;
 }
 async function salvarMetaIndividualColabSupa(colaboradorId,metaFaturamento,metaServicosQtd,metaPacotesQtd){
@@ -12522,10 +12528,12 @@ async function buscarHistoricoColaboradores(){
 // serviços grava várias linhas em pacotes_clientes com o mesmo grupo_id;
 // contar linha dobraria/triplicaria). Sem colaboradorId, conta o salão
 // inteiro; com colaboradorId, só os vendidos por ele.
-function qtdPacotesVendidosMes(colaboradorId){
+function qtdPacotesVendidosMes(colaboradorId,ano,mesIdx){
   var hoje=new Date();
-  var ini=new Date(hoje.getFullYear(),hoje.getMonth(),1).toISOString().slice(0,10);
-  var fim=new Date(hoje.getFullYear(),hoje.getMonth()+1,0).toISOString().slice(0,10);
+  if(ano==null)ano=hoje.getFullYear();
+  if(mesIdx==null)mesIdx=hoje.getMonth();
+  var ini=new Date(ano,mesIdx,1).toISOString().slice(0,10);
+  var fim=new Date(ano,mesIdx+1,0).toISOString().slice(0,10);
   var grupos={};
   (pacotesClientes||[]).forEach(function(pc){
     if(pc.data_compra<ini||pc.data_compra>fim)return;
@@ -12537,8 +12545,8 @@ function qtdPacotesVendidosMes(colaboradorId){
 // "Serviço" exclui atendimento de pacote — pacote sempre grava valor
 // "R$ 0,00" na comanda (regra B, mesmo sinal já usado no resto do app).
 // Sem nomeColab/colaboradorId, conta o salão inteiro no mês.
-function qtdServicosRealizadosMes(nomeColab,colaboradorId){
-  var hoje=new Date();var mesA=hoje.getMonth(),anoA=hoje.getFullYear();
+function qtdServicosRealizadosMes(nomeColab,colaboradorId,ano,mesIdx){
+  var hoje=new Date();var mesA=mesIdx!=null?mesIdx:hoje.getMonth();var anoA=ano!=null?ano:hoje.getFullYear();
   var qtd=0;
   Object.keys(agendamentosPorData||{}).forEach(function(dk){
     var p=dk.split('/');
@@ -12554,8 +12562,8 @@ function qtdServicosRealizadosMes(nomeColab,colaboradorId){
   });
   return qtd;
 }
-function calcularRealizadoMesAtual(nomeColab,colaboradorId){
-  var hoje=new Date();var mesA=hoje.getMonth();var anoA=hoje.getFullYear();
+function calcularRealizadoMesAtual(nomeColab,colaboradorId,ano,mesIdx){
+  var hoje=new Date();var mesA=mesIdx!=null?mesIdx:hoje.getMonth();var anoA=ano!=null?ano:hoje.getFullYear();
   var total=0;
   try{
     Object.keys(agendamentosPorData||{}).forEach(function(dk){
@@ -21965,6 +21973,51 @@ function cvComissoesNavegarMes(delta){
   if(d.getFullYear()>hojeReal.getFullYear()||(d.getFullYear()===hojeReal.getFullYear()&&d.getMonth()>hojeReal.getMonth()))return;
   cvComissoesMesAtual=d;
   cvRenderComissoesMes();
+  // "Minhas Metas do Mês"/"Metas Batidas" e "Meu Desempenho" acompanham o
+  // mesmo mês navegável — "Minha Agenda Hoje" fica de fora de propósito
+  // (continua sempre em "hoje", tem a própria navegação por dia).
+  if(typeof cvRenderMetasIndividuais==='function')cvRenderMetasIndividuais();
+  if(typeof cvRenderDesempenho==='function')cvRenderDesempenho();
+}
+// "Minhas Metas do Mês" + card "Metas Batidas" — mesma leitura de sempre
+// (metas_individuais_colab, nunca escrita aqui), só que pro mês navegável
+// em vez de sempre "hoje".
+function cvRenderMetasIndividuais(){
+  var metasIndEl=document.getElementById('cv-metas-individuais');
+  var elMetasCount=document.getElementById('cv-metas-count');
+  var colab=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(c){return c.nome===colaboradorLogado;});
+  if(!metasIndEl||!colab){if(elMetasCount)elMetasCount.textContent='Sem metas';return;}
+  var ano=cvComissoesMesAtual.getFullYear(),mesIdx=cvComissoesMesAtual.getMonth();
+  var metaInd=metaIndividualDoMes(colab.id,mesRefDe(ano,mesIdx));
+  if(!metaInd||(!metaInd.meta_faturamento&&!metaInd.meta_servicos_qtd&&!metaInd.meta_pacotes_qtd)){
+    metasIndEl.innerHTML='<div style="text-align:center;padding:20px;color:#aaa;font-size:13px">🎯 Nenhuma meta definida pra este mês ainda</div>';
+    if(elMetasCount)elMetasCount.textContent='Sem metas';
+    return;
+  }
+  var realFat=calcularRealizadoMesAtual(colab.nome,colab.id,ano,mesIdx);
+  var realSvc=qtdServicosRealizadosMes(colab.nome,colab.id,ano,mesIdx);
+  var realPac=qtdPacotesVendidosMes(colab.id,ano,mesIdx);
+  var defsMeta=[
+    {meta:metaInd.meta_faturamento,real:realFat},
+    {meta:metaInd.meta_servicos_qtd,real:realSvc},
+    {meta:metaInd.meta_pacotes_qtd,real:realPac}
+  ].filter(function(d){return !!d.meta;});
+  var batidasMeta=defsMeta.filter(function(d){return d.real>=d.meta;}).length;
+  if(elMetasCount)elMetasCount.textContent=batidasMeta+'/'+defsMeta.length;
+  var barraMeta=function(label,real,meta,unidade,fmt){
+    if(!meta)return '';
+    var pct=Math.min(100,Math.round(real/meta*100));
+    var falta=Math.max(0,meta-real);
+    return '<div style="margin-bottom:14px">'
+      +'<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:4px"><span>'+label+'</span><span>'+(fmt?fmt(real):real)+' / '+(fmt?fmt(meta):meta)+' '+unidade+'</span></div>'
+      +'<div style="background:#f0f0f0;border-radius:20px;height:6px;overflow:hidden"><div style="background:'+(pct>=100?'#22c55e':'#6366f1')+';height:6px;border-radius:20px;width:'+pct+'%"></div></div>'
+      +'<div style="font-size:11px;color:#888;margin-top:3px">'+(pct>=100?'Meta batida! ✅':'Falta '+(fmt?fmt(falta):falta)+' '+unidade)+'</div>'
+      +'</div>';
+  };
+  metasIndEl.innerHTML=
+    barraMeta('💰 Faturamento',realFat,metaInd.meta_faturamento,'',fmtCaixa)
+    +barraMeta('✂️ Serviços',realSvc,metaInd.meta_servicos_qtd,'serv.')
+    +barraMeta('📦 Pacotes vendidos',realPac,metaInd.meta_pacotes_qtd,'pacote(s)');
 }
 // Resumo de comissão de um colaborador pra um mês-calendário específico —
 // mesma lógica/funções usadas no restante do painel (periodosRelevantesColab,
@@ -22016,6 +22069,9 @@ function cvRenderComissoesMes(){
   var atendPeriodoEl=document.getElementById('cv-atendimentos-periodo');
   if(comEl&&colab&&cfgColab&&cfgColab.modelo==='diario'){
     if(navWrap)navWrap.style.display='none';
+    var mesesCvNomesDiario=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+    var elComCvDiario=document.getElementById('cv-data-comissoes');
+    if(elComCvDiario)elComCvDiario.textContent=mesesCvNomesDiario[hojeCv.getMonth()]+' '+hojeCv.getFullYear();
     var histDiaria=historicoDiariaColab(colab,14);
     var totalMesDiaria=histDiaria.filter(function(h){return h.data.getMonth()===hojeCv.getMonth()&&h.data.getFullYear()===hojeCv.getFullYear();}).reduce(function(s,h){return s+h.valor;},0);
     var elMesDiaria=document.getElementById('cv-comissao-mes');
@@ -22043,6 +22099,8 @@ function cvRenderComissoesMes(){
   var ano=cvComissoesMesAtual.getFullYear(),mesIdx=cvComissoesMesAtual.getMonth();
   var lblMes=document.getElementById('cv-comissoes-mes-label');
   if(lblMes)lblMes.textContent=mesesCvNomes[mesIdx]+'/'+ano;
+  var elComCv=document.getElementById('cv-data-comissoes');
+  if(elComCv)elComCv.textContent=mesesCvNomes[mesIdx]+' '+ano;
   var ehMesAtualReal=(ano===hojeCv.getFullYear()&&mesIdx===hojeCv.getMonth());
   var btnNext=document.getElementById('cv-comissoes-btn-next');
   if(btnNext){btnNext.disabled=ehMesAtualReal;btnNext.style.opacity=ehMesAtualReal?'.4':'1';btnNext.style.cursor=ehMesAtualReal?'default':'pointer';}
@@ -22226,20 +22284,23 @@ function cvDesempenhoModo(modo){
   if(bm)bm.classList.toggle('active',modo==='mensal');
   cvRenderDesempenho();
 }
-function cvDesempenhoDadosTrend(colab,modo){
+// refData opcional: âncora do "hoje" pra esses gráficos — default é o hoje
+// real, mas cvRenderDesempenho passa o mês navegável de "Minhas Comissões"
+// (cvComissoesMesAtual) quando é um mês diferente do real atual.
+function cvDesempenhoDadosTrend(colab,modo,refData){
   var pct=parseFloat(String(colab.comissao||'0').replace('%',''))||0;
   var pontos=[];
+  var hojeRef=refData||new Date();
   if(modo==='mensal'){
-    var hoje=new Date();
     for(var i=5;i>=0;i--){
-      var ref=new Date(hoje.getFullYear(),hoje.getMonth()-i,1);
+      var ref=new Date(hojeRef.getFullYear(),hojeRef.getMonth()-i,1);
       var inicio=new Date(ref.getFullYear(),ref.getMonth(),1);
       var fim=new Date(ref.getFullYear(),ref.getMonth()+1,0);
       var calc=calcularComissaoPeriodo(colab.nome,pct,inicio,fim,colab.id);
       pontos.push({label:MESES_ABREV_CV[ref.getMonth()],faturamento:calc.totalBruto,comissao:calc.comissaoVal});
     }
   }else{
-    var hoje2=new Date();hoje2.setHours(0,0,0,0);
+    var hoje2=new Date(hojeRef.getTime());hoje2.setHours(0,0,0,0);
     for(var j=6;j>=0;j--){
       var d=new Date(hoje2.getTime());d.setDate(d.getDate()-j);
       var calc2=calcularComissaoPeriodo(colab.nome,pct,d,d,colab.id);
@@ -22248,8 +22309,8 @@ function cvDesempenhoDadosTrend(colab,modo){
   }
   return pontos;
 }
-function cvDesempenhoDadosServicos(colab){
-  var hoje=new Date();
+function cvDesempenhoDadosServicos(colab,refData){
+  var hoje=refData||new Date();
   var inicioMes=new Date(hoje.getFullYear(),hoje.getMonth(),1);
   var fimMes=new Date(hoje.getFullYear(),hoje.getMonth()+1,0);
   var pct=parseFloat(String(colab.comissao||'0').replace('%',''))||0;
@@ -22339,8 +22400,20 @@ function cvRenderDesempenho(){
   if(!trendEl||!donutEl||!rankEl)return;
   var colab=(typeof colaboradores!=='undefined'?colaboradores:[]).find(function(c){return c.nome===colaboradorLogado;});
   if(!colab)return;
-  trendEl.innerHTML=cvRenderTrendSvg(cvDesempenhoDadosTrend(colab,cvDesempenhoModoAtual));
-  var servicosCv=cvDesempenhoDadosServicos(colab);
+  // Acompanha o mês navegável de "Minhas Comissões": se o mês escolhido não
+  // é o real atual, ancora os 7 dias/6 meses/mês do donut no ÚLTIMO DIA
+  // daquele mês (nunca no "hoje" de verdade, senão o mês passado pareceria
+  // ter dias "no futuro"); se é o mês real, usa o hoje de verdade mesmo
+  // (mantém o comportamento de sempre pra quem não navegou).
+  var hojeReal=new Date();
+  var refDesemp=hojeReal;
+  if(typeof cvComissoesMesAtual!=='undefined'&&cvComissoesMesAtual){
+    var anoDes=cvComissoesMesAtual.getFullYear(),mesDes=cvComissoesMesAtual.getMonth();
+    var ehMesAtualDes=(anoDes===hojeReal.getFullYear()&&mesDes===hojeReal.getMonth());
+    if(!ehMesAtualDes)refDesemp=new Date(anoDes,mesDes+1,0);
+  }
+  trendEl.innerHTML=cvRenderTrendSvg(cvDesempenhoDadosTrend(colab,cvDesempenhoModoAtual,refDesemp));
+  var servicosCv=cvDesempenhoDadosServicos(colab,refDesemp);
   donutEl.innerHTML=cvRenderDonutSvg(servicosCv);
   rankEl.innerHTML=cvRenderRankingHtml(servicosCv);
 }
@@ -22368,8 +22441,8 @@ function entrarComoColaborador(nome){
   var hojeCv=new Date();
   var elSaud=document.getElementById('cv-data-saudacao');
   if(elSaud)elSaud.textContent=diasSemanaCv[hojeCv.getDay()]+', '+hojeCv.getDate()+' de '+mesesCv[hojeCv.getMonth()]+' de '+hojeCv.getFullYear()+' · FLORA Studio';
-  var elComCv=document.getElementById('cv-data-comissoes');
-  if(elComCv)elComCv.textContent=mesesCv[hojeCv.getMonth()]+' '+hojeCv.getFullYear();
+  // cv-data-comissoes (subtítulo de "Minhas Comissões") agora segue o mês
+  // navegável — atualizado dentro de cvRenderComissoesMes(), não aqui.
   var elN=document.getElementById('cv-nome');if(elN)elN.textContent=nome;
   var elC=document.getElementById('cv-cargo');if(elC)elC.textContent=colab?colab.cargo:'Colaborador(a)';
   var elAv=document.getElementById('cv-avatar');
@@ -22378,48 +22451,19 @@ function entrarComoColaborador(nome){
     else{elAv.textContent=ini;elAv.style.background=colab&&colab.cor?colab.cor:'#555';}
   }
   // Agenda do colaborador — com navegação de dia (cvAgendaNavegar); sempre
-  // reabre em "hoje" quando entra/reentra no painel.
+  // reabre em "hoje" quando entra/reentra no painel. "Minhas Comissões" e
+  // tudo que acompanha o mesmo mês navegável (metas, desempenho) sempre
+  // reabrem em novembro/2026 — precisa resetar ANTES de cvRenderDesempenho()
+  // mais abaixo, senão ele usaria o mês da navegação da sessão anterior.
   cvAgendaDataAtual=new Date();
+  cvComissoesMesAtual=new Date(2026,10,1);
   if(typeof cvRenderAgendaDia==='function')cvRenderAgendaDia();
   if(typeof cvRenderDesempenho==='function')cvRenderDesempenho();
   if(typeof cvRenderMensagens==='function')cvRenderMensagens();
-  // Minhas Metas Individuais (faturamento/serviços/pacotes vendidos — metas_individuais_colab)
-  var metasIndEl=document.getElementById('cv-metas-individuais');
-  var elMetasCount=document.getElementById('cv-metas-count');
-  if(metasIndEl&&colab){
-    var metaInd=metaIndividualDoMes(colab.id);
-    if(!metaInd||(!metaInd.meta_faturamento&&!metaInd.meta_servicos_qtd&&!metaInd.meta_pacotes_qtd)){
-      metasIndEl.innerHTML='<div style="text-align:center;padding:20px;color:#aaa;font-size:13px">🎯 Nenhuma meta definida pra este mês ainda</div>';
-      if(elMetasCount)elMetasCount.textContent='Sem metas';
-    } else {
-      var realFat=calcularRealizadoMesAtual(nome,colab.id);
-      var realSvc=qtdServicosRealizadosMes(nome,colab.id);
-      var realPac=qtdPacotesVendidosMes(colab.id);
-      var defsMeta=[
-        {meta:metaInd.meta_faturamento,real:realFat},
-        {meta:metaInd.meta_servicos_qtd,real:realSvc},
-        {meta:metaInd.meta_pacotes_qtd,real:realPac}
-      ].filter(function(d){return !!d.meta;});
-      var batidasMeta=defsMeta.filter(function(d){return d.real>=d.meta;}).length;
-      if(elMetasCount)elMetasCount.textContent=batidasMeta+'/'+defsMeta.length;
-      var barraMeta=function(label,real,meta,unidade,fmt){
-        if(!meta)return '';
-        var pct=Math.min(100,Math.round(real/meta*100));
-        var falta=Math.max(0,meta-real);
-        return '<div style="margin-bottom:14px">'
-          +'<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:4px"><span>'+label+'</span><span>'+(fmt?fmt(real):real)+' / '+(fmt?fmt(meta):meta)+' '+unidade+'</span></div>'
-          +'<div style="background:#f0f0f0;border-radius:20px;height:6px;overflow:hidden"><div style="background:'+(pct>=100?'#22c55e':'#6366f1')+';height:6px;border-radius:20px;width:'+pct+'%"></div></div>'
-          +'<div style="font-size:11px;color:#888;margin-top:3px">'+(pct>=100?'Meta batida! ✅':'Falta '+(fmt?fmt(falta):falta)+' '+unidade)+'</div>'
-          +'</div>';
-      };
-      metasIndEl.innerHTML=
-        barraMeta('💰 Faturamento',realFat,metaInd.meta_faturamento,'',fmtCaixa)
-        +barraMeta('✂️ Serviços',realSvc,metaInd.meta_servicos_qtd,'serv.')
-        +barraMeta('📦 Pacotes vendidos',realPac,metaInd.meta_pacotes_qtd,'pacote(s)');
-    }
-  } else if(elMetasCount){
-    elMetasCount.textContent='Sem metas';
-  }
+  // Minhas Metas Individuais (faturamento/serviços/pacotes vendidos —
+  // metas_individuais_colab) — acompanha o mês navegável de "Minhas
+  // Comissões" (ver cvRenderMetasIndividuais/cvComissoesNavegarMes).
+  if(typeof cvRenderMetasIndividuais==='function')cvRenderMetasIndividuais();
   // Pagamento diário (modelo "Diário" — freelancer): mostra "Você recebe
   // hoje: R$X" com o valor ao vivo (ou já pago, se a dona marcou no
   // fechamento do caixa); fica escondido pra quem não está nesse modelo.
@@ -22445,9 +22489,7 @@ function entrarComoColaborador(nome){
     }
   }
   // Comissões — por mês navegável (ver cvRenderComissoesMes/cvComissoesNavegarMes).
-  // Sempre reabre em novembro/2026 quando entra/reentra no painel (mesma
-  // ideia do reset da agenda pra "hoje").
-  cvComissoesMesAtual=new Date(2026,10,1);
+  // cvComissoesMesAtual já foi resetado pra novembro/2026 mais acima.
   cvRenderComissoesMes();
   // Caixa (se permitido)
   var caixaSec=document.getElementById('cv-caixa-section');
