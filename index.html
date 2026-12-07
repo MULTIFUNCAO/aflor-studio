@@ -2704,7 +2704,7 @@ tr.row-retorno-retornou td{background:#f0fff4}
         <!-- Cards resumo do dia -->
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px">
           <div id="cv-card-atend-hoje" style="background:#fff;border-radius:12px;padding:16px;border:1px solid #e5e5e5;border-left:4px solid #111">
-            <div style="font-size:10px;font-weight:700;color:#888;text-transform:uppercase;margin-bottom:6px">Atendimentos Hoje</div>
+            <div style="font-size:10px;font-weight:700;color:#888;text-transform:uppercase;margin-bottom:6px" id="cv-atend-hoje-label">Atendimentos Hoje</div>
             <div style="font-size:28px;font-weight:900" id="cv-atend-hoje">3</div>
           </div>
           <div style="background:#fff;border-radius:12px;padding:16px;border:1px solid #e5e5e5;border-left:4px solid #22c55e">
@@ -22064,15 +22064,24 @@ function cvParcelaStatusInfo(p){
   if(p.pagamento<hojeZ)return{dot:'atrasado',txt:'⚠ Atrasado — devia pagar em '+fmtDataBR(p.pagamento)};
   return{dot:'pendente',txt:'⏳ A pagar em '+fmtDataBR(p.pagamento)};
 }
-// "Minha Agenda Hoje" e o card "Atendimentos Hoje" só fazem sentido pro dia
-// real de hoje — navegando pra um mês passado eles ficariam mostrando o
-// "hoje" de verdade junto de dados de outro mês, confuso. Escondidos
-// enquanto o mês navegado não é o atual; voltam normalmente no mês real.
-function cvAplicarVisibilidadeMesSelecionado(mostrar){
+// "Minha Agenda Hoje" só faz sentido pro dia real de hoje — navegando pra
+// um mês passado ela ficaria mostrando o "hoje" de verdade junto de dados
+// de outro mês, confuso. Continua escondida enquanto o mês navegado não é
+// o atual; volta normalmente no mês real. O 1º card já não esconde mais:
+// no mês atual mostra "Atendimentos Hoje" (valor de hoje, atualizado por
+// cvRenderAgendaDia); em outro mês mostra "Atendimentos no mês" com o
+// total de atendimentos daquele mês (qtdMes, de cvComissaoResumoMes).
+function cvAplicarVisibilidadeMesSelecionado(mostrar,qtdMes){
   var secAgenda=document.getElementById('cv-agenda-secao');
-  var cardAtendHoje=document.getElementById('cv-card-atend-hoje');
   if(secAgenda)secAgenda.style.display=mostrar?'':'none';
-  if(cardAtendHoje)cardAtendHoje.style.display=mostrar?'':'none';
+  var labelAtend=document.getElementById('cv-atend-hoje-label');
+  var valAtend=document.getElementById('cv-atend-hoje');
+  if(labelAtend)labelAtend.textContent=mostrar?'Atendimentos Hoje':'Atendimentos no mês';
+  if(!mostrar&&valAtend)valAtend.textContent=qtdMes!=null?qtdMes:0;
+  // Voltando pro mês atual, o valor "de hoje" pode ter ficado com o total
+  // do mês navegado (sobrescrito acima) — cvRenderAgendaDia recalcula e
+  // atualiza cv-atend-hoje de volta pro valor de hoje de verdade.
+  if(mostrar&&typeof cvRenderAgendaDia==='function')cvRenderAgendaDia();
 }
 // "Minhas Comissões" + "Atendimentos do período" — chamada tanto na
 // primeira entrada no painel quanto ao navegar de mês (cvComissoesNavegarMes).
@@ -22123,10 +22132,10 @@ function cvRenderComissoesMes(){
   var elComCv=document.getElementById('cv-data-comissoes');
   if(elComCv)elComCv.textContent=mesesCvNomes[mesIdx]+' '+ano;
   var ehMesAtualReal=(ano===hojeCv.getFullYear()&&mesIdx===hojeCv.getMonth());
-  cvAplicarVisibilidadeMesSelecionado(ehMesAtualReal);
   var btnNext=document.getElementById('cv-comissoes-btn-next');
   if(btnNext){btnNext.disabled=ehMesAtualReal;btnNext.style.opacity=ehMesAtualReal?'.4':'1';btnNext.style.cursor=ehMesAtualReal?'default':'pointer';}
   var resumo=cvComissaoResumoMes(colab,ano,mesIdx);
+  cvAplicarVisibilidadeMesSelecionado(ehMesAtualReal,resumo.qtd);
   document.getElementById('cv-comissao-mes').textContent='R$ '+resumo.totalComissao.toFixed(2).replace('.',',');
   if(!resumo.periodos.length){
     comEl.innerHTML='<div style="text-align:center;padding:14px;color:#aaa;font-size:13px">Nenhum atendimento em '+mesesCvNomes[mesIdx]+'/'+ano+'.</div>';
