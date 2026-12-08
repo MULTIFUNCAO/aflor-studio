@@ -6537,9 +6537,21 @@ async function carregarAgendamentosSupa(){
       if(detalhes&&detalhes.length>1){
         timelineMes=construirTimelineAtendimento(horaSlot,durMinPrimario,row.servico||'',profNome,detalhes);
         var valorDetPrimario=0;
+        // Antes: "idx===0||(...)" sempre somava detalhes[0] pro profissional
+        // PRINCIPAL da linha, mesmo quando detalhes[0].profissional gravado é
+        // de OUTRO colaborador (item.prof no índice 0 é sempre profNome — vem
+        // do próprio construirTimelineAtendimento, nunca de detalhes[0] —,
+        // então a condição "pItem===profNome" nesse índice era sempre
+        // verdadeira e não protegia nada). Agora cada item — incluindo o
+        // índice 0 — só conta pro profissional da linha se detalhes[idx].
+        // profissional (sem profissional gravado, assume o principal, mesmo
+        // fallback do construirTimelineAtendimento) de fato bate com ele.
         timelineMes.forEach(function(item,idx){
-          var pItem=agProfParaAgenda(item.prof);
-          if(idx===0||(pItem===profNome&&item.hora===horaSlot))valorDetPrimario+=valorBaseComissao(detalhes[idx]);
+          var sdItem=detalhes[idx];
+          var profSdItem=(sdItem&&sdItem.profissional)||profNome;
+          var pItem=agProfParaAgenda(profSdItem);
+          var horaItem=(sdItem&&sdItem.hora)?normalizarHoraAgenda(sdItem.hora):item.hora;
+          if(pItem===profNome&&horaItem===horaSlot)valorDetPrimario+=valorBaseComissao(detalhes[idx]);
         });
         if(valorDetPrimario>0)valorComissaoPrimario=valorDetPrimario;
       }else if(detalhes&&detalhes.length===1&&valNum===0&&valorBaseComissao(detalhes[0])>0){
@@ -9487,11 +9499,17 @@ function construirTimelineAtendimento(horaPrimaria,durPrimariaMin,servicoPrimari
   var linha=[{nome:servicoPrimario,prof:profPrimario,hora:horaPrimaria,duracao_min:durPrimariaMin}];
   if(!detalhes||detalhes.length<2)return linha;
   var seqMin=parseInt(horaPrimaria.split(':')[0],10)*60+parseInt(horaPrimaria.split(':')[1],10)+durPrimariaMin;
+  // Nunca pula um item por falta de "profissional" (sd.profissional vazio) —
+  // pulava a linha inteira aqui, e isso desalinhava detalhes[idx] com a
+  // posição em "linha" pra quem consome esse retorno (carregarAgendamentosSupa/
+  // renderAgenda indexam detalhes[idx] pela posição NESTA lista), fazendo o
+  // valor de um serviço contar pro profissional errado. Sem profissional
+  // gravado, assume o principal (profPrimario) — nunca some da timeline.
   detalhes.slice(1).forEach(function(sd){
-    if(!sd.profissional)return;
+    var profSd=sd.profissional||profPrimario;
     var dmSd=sd.duracao_min||durFromServico(sd.nome)||60;
     var hSd=sd.hora?normalizarHoraAgenda(sd.hora):minToHora(seqMin);
-    linha.push({nome:sd.nome,prof:sd.profissional,hora:hSd,duracao_min:dmSd});
+    linha.push({nome:sd.nome,prof:profSd,hora:hSd,duracao_min:dmSd});
     seqMin=sd.hora?(parseInt(hSd.split(':')[0],10)*60+parseInt(hSd.split(':')[1],10)+dmSd):(seqMin+dmSd);
   });
   return linha;
@@ -14319,6 +14337,22 @@ async function confirmarFechamentoPagamento(){
     ?ctx.dados.servicos_detalhe
     :popupServicosDoAtendimento(ctx.dados);
 
+  // Antes de registrar o pagamento, confere se a soma dos serviços bate com
+  // o valor já registrado na comanda — comanda com vários serviços que
+  // perdeu linha(s) de servicos_detalhe (ou teve a comissão de uma linha
+  // atribuída ao profissional errado, ver carregarAgendamentosSupa) sempre
+  // gera essa divergência. Avisa e BLOQUEIA o pagamento aqui, em vez de só
+  // aparecer depois numa auditoria manual. Pacote fica de fora — nele
+  // "valor" é R$ 0,00 de propósito (sessão já paga na venda do pacote).
+  if(!agendamentoEhPacote(ctx.dados)){
+    var somaServicosDetalheFinal=servicosDetalheFinal.reduce(function(s,sd){return s+(parseFloat(sd.valor)||0);},0);
+    var valorComandaRegistrado=lerValorServicoAgendamento(ctx.dados);
+    if(Math.abs(somaServicosDetalheFinal-valorComandaRegistrado)>0.02){
+      showAlert('⚠️ A soma dos serviços desta comanda (R$ '+somaServicosDetalheFinal.toFixed(2).replace('.',',')+') não bate com o valor registrado (R$ '+valorComandaRegistrado.toFixed(2).replace('.',',')+'). Confira os serviços e profissionais (editar atendimento) antes de registrar o pagamento.');
+      return;
+    }
+  }
+
   // Taxa de cartão (Configurações > Taxas de Cartão) — só sobre o SALDO
   // pago agora (partesPagamento); sinal já registrado antes não entra
   // nessa conta. Taxa vazia/0 pra todas as partes -> taxaTotal=0, nada
@@ -15937,9 +15971,15 @@ function renderAgenda(){
           if(detalhes&&detalhes.length>1){
             timelineRA=construirTimelineAtendimento(horaSlot,durMinPrimario,a.servico||'',profNome,detalhes);
             var valorDetPrimRA=0;
+            // Mesmo fix do loader principal: cada item (incluindo idx 0) só
+            // conta pro profissional da linha se detalhes[idx].profissional
+            // de fato bate com ele — nunca por estar na posição 0.
             timelineRA.forEach(function(item,idx){
-              var pItemRA=agProfParaAgenda(item.prof);
-              if(idx===0||(pItemRA===profNome&&item.hora===horaSlot))valorDetPrimRA+=valorBaseComissao(detalhes[idx]);
+              var sdItemRA=detalhes[idx];
+              var profSdItemRA=(sdItemRA&&sdItemRA.profissional)||profNome;
+              var pItemRA=agProfParaAgenda(profSdItemRA);
+              var horaItemRA=(sdItemRA&&sdItemRA.hora)?normalizarHoraAgenda(sdItemRA.hora):item.hora;
+              if(pItemRA===profNome&&horaItemRA===horaSlot)valorDetPrimRA+=valorBaseComissao(detalhes[idx]);
             });
             if(valorDetPrimRA>0)valorComissaoPrimRA=valorDetPrimRA;
           }else if(detalhes&&detalhes.length===1&&valNum===0&&valorBaseComissao(detalhes[0])>0){
@@ -21142,13 +21182,20 @@ function cmdColetarServicosDetalhe(){
   var selProf=document.getElementById('cmd-servico-prof');
   if(selServ){
     var nome=(selServ.options[selServ.selectedIndex]?.text||'').split(' — ')[0];
-    if(nome)lista.push({nome:nome,valor:parseFloat(selServ.value)||0,profissional:selProf?.value||''});
+    var profPrincipal=selProf?.value||'';
+    if(nome)lista.push({nome:nome,valor:parseFloat(selServ.value)||0,profissional:profPrincipal,profissional_id:colaboradorIdPorNome(profPrincipal)});
   }
   document.querySelectorAll('#cmd-servicos-extra-list > div').forEach(function(row){
     var selExtra=row.querySelector('select:first-child');
     var profExtra=row.querySelectorAll('select')[1];
     var n=(selExtra?.options[selExtra?.selectedIndex]?.text||'').split(' — ')[0];
-    if(n)lista.push({nome:n,valor:parseFloat(selExtra.value)||0,profissional:profExtra?.value||''});
+    var profLinha=profExtra?.value||'';
+    // Nunca pula a linha em silêncio — mesmo sem conseguir ler o nome do
+    // serviço (seletor sem opção selecionada), entra na lista com nome
+    // vazio pro check de linha incompleta em criarComanda() avisar e
+    // bloquear o salvamento, em vez de a linha simplesmente desaparecer
+    // da comanda sem aviso nenhum.
+    lista.push({nome:n||'',valor:parseFloat(selExtra?.value)||0,profissional:profLinha,profissional_id:colaboradorIdPorNome(profLinha)});
   });
   return lista;
 }
@@ -21444,8 +21491,17 @@ function criarComanda(){
       showAlert('Selecione ao menos um serviço.');
       return;
     }
-    var profs=servicosDetalhe.map(function(s){return s.profissional;}).filter(Boolean);
-    if(!profs.length){showAlert('Selecione o profissional do serviço.');return;}
+    // Cada LINHA precisa ter nome, profissional e valor válido — antes só
+    // bloqueava se NENHUMA linha tivesse profissional, então uma comanda com
+    // 5 serviços e só 1 profissional preenchido passava, e as outras 4
+    // linhas eram salvas incompletas (ou a comissão delas ia pro
+    // profissional errado). Aponta exatamente qual linha falta preencher.
+    var linhaIncompleta=servicosDetalhe.find(function(s,i){return !s.nome||!s.profissional||!(s.valor>0);});
+    if(linhaIncompleta){
+      var motivo=!linhaIncompleta.nome?'sem serviço selecionado':!linhaIncompleta.profissional?'sem profissional selecionado':'sem valor';
+      showAlert('⚠️ O serviço "'+(linhaIncompleta.nome||'(' + (servicosDetalhe.indexOf(linhaIncompleta)+1) + 'ª linha)')+'" está '+motivo+'. Confira todos os serviços antes de salvar a comanda.');
+      return;
+    }
     var nomes=servicosDetalhe.map(function(s){return s.nome;});
     servicoStr=nomes.join(' + ');
     var valorTotal=cmdSomaServicos();
